@@ -1,6 +1,6 @@
 {
   "name": "dsh-agent-blackbox",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "DeepSeek Harness plugin: agent-blackbox dashboard in the sidebar and as a full panel — live monitoring, replay and cross-session cost overview.",
   "type": "module",
   "main": "lib/index.js",

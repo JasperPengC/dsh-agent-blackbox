@@ -123,7 +123,7 @@ export function renderEvent(e, p, t0 = 0) {
             detail = `${str('tool')} · ${str('summary')}`;
             break;
         case 'tool.result':
-            detail = `${d['ok'] === false ? '失败' : '成功'} · ${clipTo(str('output'), 70)}`;
+            detail = `${d['ok'] === true ? '成功' : d['ok'] === false ? '失败' : '未知'} · ${clipTo(str('output'), 70)}`;
             break;
         case 'message.agent':
         case 'message.user':
@@ -293,18 +293,29 @@ export function buildStatsReport(ix, file) {
             runtime: a.runtime,
             model: a.model,
             calls: a.calls,
+            successes: a.successes,
             fails: a.fails,
+            unknowns: a.unknowns,
             tokens: { ...a.tokens },
             costUsd: a.costUsd,
             blockedMs: blocked,
             blockedPct: durationMs > 0 ? (blocked / durationMs) * 100 : 0,
         };
     });
+    const pendingByTool = new Map();
+    for (const key of Object.keys(final?.pendingCalls ?? {})) {
+        const open = ix.agg.open.get(key);
+        if (open)
+            pendingByTool.set(open.tool, (pendingByTool.get(open.tool) ?? 0) + 1);
+    }
     const tools = Object.entries(ix.derived.tools)
         .map(([tool, agg]) => ({
         tool,
         calls: agg.calls,
+        successes: agg.successes,
         fails: agg.fails,
+        unknowns: agg.unknowns,
+        pending: pendingByTool.get(tool) ?? 0,
         totalMs: agg.ms,
         avgMs: agg.calls > 0 ? agg.ms / agg.calls : 0,
     }))
@@ -335,7 +346,10 @@ export function buildStatsReport(ix, file) {
             .sort((a, b) => b.edits - a.edits),
         totals: {
             toolCalls: final?.stats.toolCalls ?? 0,
+            toolSuccesses: final?.stats.toolSuccesses ?? 0,
             toolFails: final?.stats.toolFails ?? 0,
+            toolUnknowns: final?.stats.toolUnknowns ?? 0,
+            toolPending: final?.stats.toolPending ?? 0,
             tokens: { ...(final?.stats.tokens ?? { in: 0, out: 0, cached: 0 }) },
             costUsd: final?.stats.costUsd ?? 0,
             blockedMs: att.totalBlockedMs,
@@ -379,7 +393,9 @@ export function renderStats(r, p, width = 0) {
         rule('工具耗时 Top');
         for (const t of r.tools.slice(0, 8)) {
             const fail = t.fails > 0 ? p.red(` ✗${t.fails}`) : '';
-            out.push(`  ${pad(t.tool, 18)} ${p.bold(pad(String(t.calls) + ' 次', 8))}${fail.padEnd(8)} ${p.gray('合计')} ${pad(fmtDur(t.totalMs), 9)} ${p.gray('均值')} ${fmtDur(t.avgMs)}`);
+            const unknown = t.unknowns > 0 ? p.yellow(` 未知 ${t.unknowns}`) : '';
+            const pending = t.pending;
+            out.push(`  ${pad(t.tool, 18)} ${p.bold(pad(String(t.calls) + ' 次', 8))}${fail}${unknown}${pending > 0 ? p.gray(` 等待 ${pending}`) : ''} ${p.gray('合计')} ${pad(fmtDur(t.totalMs), 9)} ${p.gray('均值')} ${fmtDur(t.avgMs)}`);
         }
     }
     if (r.attribution.length > 0) {
@@ -404,7 +420,7 @@ export function renderStats(r, p, width = 0) {
         }
     }
     rule('合计');
-    out.push(`  工具 ${r.totals.toolCalls} 次（失败 ${r.totals.toolFails}） · ` +
+    out.push(`  工具 ${r.totals.toolCalls} 次（成功 ${r.totals.toolSuccesses} · 失败 ${r.totals.toolFails} · 未知 ${r.totals.toolUnknowns} · 等待 ${r.totals.toolPending}） · ` +
         `token ${fmtTokens(r.totals.tokens.in)}↑ ${fmtTokens(r.totals.tokens.out)}↓ · ` +
         `成本 ${p.bold(fmtUsd(r.totals.costUsd))}`);
     out.push('');

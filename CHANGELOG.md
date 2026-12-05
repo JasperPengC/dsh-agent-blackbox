@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.2.0] - 2026-12-05
+
+### Added
+
+- Bundled core v0.2.1: explicit successful / failed / unknown tool results,
+  pending calls, unknown-cost comparison, parse diagnostics and failure navigation.
+
+### Fixed
+
+- The panel now follows DSH's resolved light/dark theme immediately, including
+  system preference changes. Saved standalone themes no longer override the host.
+- Theme changes redraw the existing page without reloading or losing replay state.
+- Core fixes for cross-session call pairing, safe query sequences and live refresh
+  while paused are included.
+
+### Verification
+
+- Theme regression tests cover host switching, saved preferences, temporary URL
+  overrides and transparent host backgrounds. Node 22/24 CI runs host and theme tests.
+- The plugin remains self-contained; no separate core package installation is needed.
+
 ## [0.1.2] - 2026-10-26
 
 ### Fixed

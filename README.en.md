@@ -17,6 +17,9 @@ overview. It mounts inside the host process — no extra process, no extra port.
 
 ## Install
 
+Current version: **0.2.0**, bundling core **0.2.1**. The panel follows DSH's theme
+immediately and includes trustworthy tool results, parse diagnostics and failure navigation.
+
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
 ```
@@ -40,6 +43,7 @@ npm test
 
 - **Live**: sessions that are still being written refresh incrementally
 - **Replay**: timeline zoom and brush, tool waterfall, event inspector
+- **Inspection**: separate success / failure / unknown / pending counts, parse diagnostics and failure navigation
 - **Attribution**: per-agent tools, tokens, cost and blocking relationships
 - **Overview**: cost ranking across sessions, grouped by runtime and project
 
@@ -67,6 +71,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 - Sessions larger than 24 MB load an 8 MB tail window
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin
+- Embedded pages follow DSH's theme by default, independently of saved standalone preferences
 
 ## Related repositories
 

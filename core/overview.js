@@ -13,7 +13,7 @@ import { getAdapter } from "./adapters/index.js";
 import { estimateCost, loadPricing, normalizeModel } from "./pricing.js";
 import { discoverAll, summarizeSession } from "./sources.js";
 /** 缓存格式版本：字段一变就让旧缓存失效，避免读到"半新半旧"的数据 */
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 6; // 三态工具结果统计
 function cachePath() {
     return process.env['BLACKBOX_CACHE'] ?? join(homedir(), '.dsh', 'blackbox', 'overview-cache.json');
 }
@@ -46,7 +46,10 @@ function entryOf(summary) {
         mtime: summary.session.mtime,
         events: summary.events,
         toolCalls: summary.toolCalls,
+        toolSuccesses: summary.toolSuccesses,
         toolFails: summary.toolFails,
+        toolUnknowns: summary.toolUnknowns,
+        toolPending: summary.toolPending,
         tokens: summary.tokens,
         durationMs: summary.durationMs,
         models: summary.models,
@@ -150,7 +153,10 @@ function rowOf(session, entry, pricing) {
         mtime: session.mtime,
         events: entry.events,
         toolCalls: entry.toolCalls,
+        toolSuccesses: entry.toolSuccesses,
         toolFails: entry.toolFails,
+        toolUnknowns: entry.toolUnknowns,
+        toolPending: entry.toolPending,
         tokens: entry.tokens,
         durationMs: entry.durationMs,
         models: entry.models,

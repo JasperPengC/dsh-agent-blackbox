@@ -8,9 +8,16 @@
     <script>
       /* 先定主题再渲染样式，避免刷新时闪一下 */
       try {
-        var m = localStorage.getItem('bb-theme') || 'auto'
-        document.documentElement.dataset.theme =
-          m === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : m
+        var embedded = window.self !== window.top
+        var q = new URLSearchParams(location.search).get('theme')
+        var m = /^(auto|light|dark)$/.test(q) ? q : embedded ? 'auto' : localStorage.getItem('bb-theme') || 'auto'
+        var hostTheme
+        if (embedded) {
+          try { hostTheme = getComputedStyle(window.parent.document.documentElement).colorScheme } catch (e) {}
+        }
+        document.documentElement.dataset.theme = m === 'auto'
+          ? /^(light|dark)$/.test(hostTheme) ? hostTheme : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+          : m
       } catch (e) {}
     </script>
     <link rel="stylesheet" href="style.css" />
@@ -62,6 +69,11 @@
       <span id="noticeText"></span>
       <button id="noticeAction" hidden data-tip="重新加载当前会话"></button>
     </div>
+
+    <details class="diagnostics" id="diagnostics" hidden>
+      <summary id="diagnosticsSummary"></summary>
+      <div class="diagnostics-body" id="diagnosticsBody"></div>
+    </details>
 
     <!-- 启动骨架：JS 未执行前就有结构，避免"白屏不知道是不是挂了" -->
     <main id="main" class="has-boot" aria-label="仪表盘主区" aria-busy="true">
@@ -301,6 +313,12 @@
         <span class="flex"></span>
         <span class="foot-meta" id="footMeta"></span>
       </div>
+      <div class="failure-nav" id="failureNav" role="group" aria-label="失败导航">
+        <span class="failure-count" data-failure-status aria-live="polite">失败 0</span>
+        <button class="pill-btn" id="btnFailureFirst" data-failure="first" aria-label="首次失败" disabled>首次失败</button>
+        <button class="pill-btn" id="btnFailurePrevious" data-failure="previous" aria-label="上一个失败" disabled>上一个</button>
+        <button class="pill-btn" id="btnFailureNext" data-failure="next" aria-label="下一个失败" disabled>下一个</button>
+      </div>
       <div class="timeline-wrap">
               <canvas id="timeline" title="滚轮缩放 · 拖拽框选 · Shift+拖拽平移 · 双击复位"></canvas>
               <div class="tl-skeleton" id="tlSkeleton" aria-hidden="true">
@@ -319,6 +337,12 @@
       <div class="drawer-head">
         <div class="drawer-title" id="drawerTitle">详情</div>
         <button class="icon-btn" id="drawerClose" data-icon="close" data-tip="关闭（Esc）" aria-label="关闭"></button>
+      </div>
+      <div class="failure-nav drawer-failure-nav" id="drawerFailureNav" role="group" aria-label="详情失败导航">
+        <span class="failure-count" data-failure-status aria-live="polite">失败 0</span>
+        <button class="pill-btn" id="drawerFailureFirst" data-failure="first" aria-label="首次失败" disabled>首次失败</button>
+        <button class="pill-btn" id="drawerFailurePrevious" data-failure="previous" aria-label="上一个失败" disabled>上一个</button>
+        <button class="pill-btn" id="drawerFailureNext" data-failure="next" aria-label="下一个失败" disabled>下一个</button>
       </div>
       <pre class="drawer-body" id="drawerBody"></pre>
       <div class="drawer-foot">

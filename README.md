@@ -15,6 +15,9 @@ DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/Ja
 
 ## 安装
 
+当前版本 **0.2.0**，内置核心 **0.2.1**。插件会即时跟随 DSH 明暗主题，
+并包含可信工具结果统计、解析诊断和首次 / 前后失败导航。
+
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
 ```
@@ -38,6 +41,7 @@ npm test
 
 - **实时**：正在写入的会话自动增量刷新
 - **回放**：时间轴缩放 / 框选、工具瀑布、事件检查器
+- **排障**：成功 / 失败 / 未知 / 等待分别统计，解析问题可追溯，失败事件可逐一定位
 - **归因**：每个 agent 的工具、token、成本与阻塞关系
 - **总览**：跨会话成本排行，按 runtime / 项目分组
 
@@ -63,6 +67,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 - 超过 24 MB 的会话只加载尾部 8 MB
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH
+- 插件默认跟随 DSH 主题，独立页面保存的手动主题不会影响插件
 
 ## 相关仓库
 

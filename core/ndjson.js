@@ -18,10 +18,11 @@ import { SCHEMA_VERSION, validateEvent, } from "./schema.js";
  * @param lenient 为 true 时，kind 未知的行会降级为 `raw` 事件而不是丢弃。
  *                录制未知 runtime 的输出时用得上。
  */
-export function parseNdjson(text, lenient = false) {
+export function parseNdjson(text, lenient = false, seqBase = 0, preserveOrder = false) {
     const events = [];
     const issues = [];
     let skipped = 0;
+    let salvaged = 0;
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
         const raw = lines[i];
@@ -47,9 +48,11 @@ export function parseNdjson(text, lenient = false) {
         }
         if (lenient && typeof obj === 'object' && obj !== null) {
             const o = obj;
-            const salvaged = {
+            const sourceSeq = typeof o.seq === 'number' && Number.isInteger(o.seq) && o.seq >= 0 ? o.seq : null;
+            const event = {
                 v: SCHEMA_VERSION,
-                seq: typeof o.seq === 'number' ? o.seq : events.length,
+                seq: sourceSeq ?? seqBase + events.length,
+                sourceSeq,
                 t: typeof o.t === 'number' ? o.t : 0,
                 run: typeof o.run === 'string' && o.run ? o.run : 'imported',
                 session: typeof o.session === 'string' ? o.session : '',
@@ -57,8 +60,8 @@ export function parseNdjson(text, lenient = false) {
                 kind: 'raw',
                 data: { stream: 'salvaged', line },
             };
-            events.push(salvaged);
-            skipped++;
+            events.push(event);
+            salvaged++;
             if (issues.length < 20)
                 issues.push({ line: i + 1, error: `${res.error} (降级为 raw)` });
             continue;
@@ -67,9 +70,10 @@ export function parseNdjson(text, lenient = false) {
         if (issues.length < 20)
             issues.push({ line: i + 1, error: res.error });
     }
-    // seq 是唯一排序依据；外部日志可能乱序（并发写入），这里稳定排序兜底。
-    events.sort((a, b) => a.seq - b.seq);
-    return { events, skipped, issues };
+    // 普通解析保留历史 seq 排序；数据源按物理行接纳后生成唯一查询游标。
+    if (!preserveOrder)
+        events.sort((a, b) => a.seq - b.seq);
+    return { events, skipped, salvaged, issues };
 }
 export function loadNdjson(file, lenient = false) {
     return parseNdjson(readFileSync(file, 'utf8'), lenient);
@@ -178,6 +182,8 @@ export class NdjsonTail {
     #file;
     #offset = 0;
     #primed = false;
+    #lines = 0;
+    #nextSeq = 0;
     constructor(file) {
         this.#file = file;
     }
@@ -196,7 +202,7 @@ export class NdjsonTail {
         return this.#read();
     }
     #read() {
-        const empty = { events: [], skipped: 0, issues: [] };
+        const empty = { events: [], skipped: 0, salvaged: 0, issues: [] };
         let size;
         try {
             size = statSync(this.#file).size;
@@ -229,6 +235,12 @@ export class NdjsonTail {
             return empty; // 半行，等下一轮
         const text = chunk.subarray(0, nl + 1).toString('utf8');
         this.#offset += nl + 1;
-        return parseNdjson(text, true);
+        const parsed = parseNdjson(text, true, this.#nextSeq, true);
+        for (const event of parsed.events)
+            this.#nextSeq = Math.max(this.#nextSeq, event.seq + 1);
+        for (const issue of parsed.issues)
+            issue.line += this.#lines;
+        this.#lines += text.split('\n').length - 1;
+        return parsed;
     }
 }

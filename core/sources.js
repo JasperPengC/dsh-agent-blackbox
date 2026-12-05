@@ -205,7 +205,10 @@ function summarizeLines(session, adapter, lines) {
         session,
         events: 0,
         toolCalls: 0,
+        toolSuccesses: 0,
         toolFails: 0,
+        toolUnknowns: 0,
+        toolPending: 0,
         tools: {},
         tokens: { in: 0, out: 0, cached: 0 },
         byModel: {},
@@ -234,26 +237,35 @@ function summarizeLines(session, adapter, lines) {
         if (d.kind === 'tool.call') {
             summary.toolCalls++;
             const tool = String(d.data?.['tool'] ?? 'tool');
-            const rec = summary.tools[tool] ?? { calls: 0, fails: 0, ms: 0 };
+            const rec = summary.tools[tool] ?? { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };
             rec.calls++;
             summary.tools[tool] = rec;
             if (d.call)
                 openCalls.set(d.call, { tool, at: typeof d.t === 'number' ? d.t : 0 });
         }
         if (d.kind === 'tool.result') {
-            const failed = d.data?.['ok'] === false;
-            if (failed)
+            const ok = d.data?.['ok'];
+            if (ok === true)
+                summary.toolSuccesses++;
+            else if (ok === false)
                 summary.toolFails++;
+            else
+                summary.toolUnknowns++;
             const open = d.call ? openCalls.get(d.call) : undefined;
+            const tool = open?.tool ?? String(d.data?.['tool'] ?? 'unknown');
+            const rec = summary.tools[tool] ?? { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };
+            if (ok === true)
+                rec.successes++;
+            else if (ok === false)
+                rec.fails++;
+            else
+                rec.unknowns++;
             if (open) {
-                const rec = summary.tools[open.tool] ?? { calls: 0, fails: 0, ms: 0 };
-                if (failed)
-                    rec.fails++;
                 const end = typeof d.t === 'number' ? d.t : open.at;
                 rec.ms += Math.max(0, end - open.at);
-                summary.tools[open.tool] = rec;
                 openCalls.delete(d.call);
             }
+            summary.tools[tool] = rec;
         }
         if (d.kind === 'checkpoint') {
             summary.checkpoints++;
@@ -304,6 +316,7 @@ function summarizeLines(session, adapter, lines) {
     for (const start of blockedSince.values())
         summary.blockedMs += Math.max(0, lastT - start);
     summary.durationMs = lastT;
+    summary.toolPending = openCalls.size;
     // 标题优先级：事件日志里的"标题"检查点（权威，和 DSH 侧栏一致）→ 投影缓存 → 首条消息
     const eventTitle = lastTitle;
     const hit = session.runtime === 'dsh' ? dshTitleOf(session.sessionId) : undefined;
