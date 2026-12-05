@@ -6,6 +6,7 @@
  * 空闲 15 秒后自动回收，不占资源。
  */
 import { Worker } from 'node:worker_threads';
+import { validDiagnostics } from "./diagnostics.js";
 const WORKER_FILE = import.meta.url.endsWith('.js') ? './session-worker.js' : './session-worker.ts';
 const IDLE_MS = 15_000;
 let worker = null;
@@ -25,8 +26,8 @@ function ensureWorker() {
         pending.delete(msg.id);
         if (!job)
             return;
-        if (msg.ok && msg.events)
-            job.resolve({ events: msg.events, cached: msg.cached === true });
+        if (msg.ok && msg.events && validDiagnostics(msg.diagnostics))
+            job.resolve({ events: msg.events, diagnostics: msg.diagnostics, cached: msg.cached === true });
         else
             job.reject(new Error(msg.error ?? '解码失败'));
         scheduleIdle();

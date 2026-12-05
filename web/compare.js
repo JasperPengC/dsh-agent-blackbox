@@ -23,7 +23,7 @@ const fmtTok = (n) => (n < 1000 ? String(n) : n < 1e6 ? `${(n / 1000).toFixed(1)
 const fmtNum = (n) => n.toLocaleString('en-US')
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 const money = (v, cur) => {
-  if (v === undefined) return '—'
+  if (v === undefined || v === null) return '未知'
   const sym = cur === 'USD' ? '$' : cur === 'CNY' ? '¥' : `${cur} `
   if (v === 0) return `${sym}0`
   if (v < 0.01) return `${sym}${v.toFixed(4)}`
@@ -35,7 +35,10 @@ const METRICS = [
   { key: 'durationMs', label: '时长', fmt: fmtSpan, worse: 'up' },
   { key: 'events', label: '事件数', fmt: fmtNum },
   { key: 'toolCalls', label: '工具调用', fmt: fmtNum },
+  { key: 'toolSuccesses', label: '工具成功', fmt: fmtNum },
   { key: 'toolFails', label: '工具失败', fmt: fmtNum, worse: 'up' },
+  { key: 'toolUnknowns', label: '结果未知', fmt: fmtNum },
+  { key: 'toolPending', label: '等待结果', fmt: fmtNum },
   { key: 'tokensIn', label: '输入 token', fmt: fmtTok, worse: 'up' },
   { key: 'tokensOut', label: '输出 token', fmt: fmtTok, worse: 'up' },
   { key: 'tokensCached', label: '缓存 token', fmt: fmtTok },
@@ -120,7 +123,7 @@ function pickHTML(file, side) {
          <div><span>时长</span><b>${fmtSpan(card.durationMs)}</b></div>
          <div><span>工具</span><b>${fmtNum(card.toolCalls)}</b></div>
          <div><span>token</span><b>${fmtTok(card.tokens.in)}/${fmtTok(card.tokens.out)}</b></div>
-         <div><span>成本</span><b>${card.cost === undefined ? '—' : money(card.cost, cur)}</b></div>
+         <div><span>成本</span><b>${money(card.cost, cur)}</b></div>
        </div>`
     : `<div class="pick-meta" style="color:var(--text-3)">${s ? `${fmtTok(s.tokens.in)}↑ ${fmtTok(s.tokens.out)}↓ · ${s.toolCalls} 次工具` : ''}</div>`
   return `
@@ -167,6 +170,7 @@ function renderMetrics() {
   $('#metricsWrap').hidden = false
   $('#metricsBody').innerHTML = METRICS.map((m) => {
     const delta = d.deltas[m.key]
+    if (m.key === 'cost' && delta === null) return `<tr><td>${m.label}</td><td>${money(d.left.cost, d.currency)}</td><td>${money(d.right.cost, d.currency)}</td><td>未知</td></tr>`
     if (!delta) return ''
     const fmtAbs = (v) => {
       if (m.key === 'cost') return money(v, d.currency)
@@ -201,8 +205,8 @@ function renderTools() {
     .map((t) => {
       const lw = (t.left.calls / leftTotal) * 100
       const rw = (t.right.calls / rightTotal) * 100
-      const fails = (s) => (s.fails > 0 ? ` ✗${s.fails}` : '')
-      return `<div class="tool-row" title="${esc(t.tool)} · 左 ${t.left.calls} 次 ${fmtDur(t.left.ms)} / 右 ${t.right.calls} 次 ${fmtDur(t.right.ms)}">
+      const fails = (s) => (s.fails > 0 ? ` ✗${s.fails}` : '') + (s.unknowns > 0 ? ` ?${s.unknowns}` : '')
+      return `<div class="tool-row" title="${esc(t.tool)} · 左 ${t.left.calls} 次（成功 ${t.left.successes} · 失败 ${t.left.fails} · 未知 ${t.left.unknowns}）${fmtDur(t.left.ms)} / 右 ${t.right.calls} 次（成功 ${t.right.successes} · 失败 ${t.right.fails} · 未知 ${t.right.unknowns}）${fmtDur(t.right.ms)}">
         <div class="tool-name">${esc(t.tool)}</div>
         <div class="tool-track" style="display:flex; align-items:center; gap:6px; background:none">
           <div class="tool-track" style="flex:1"><div class="tool-bar l" style="width:${lw}%"></div></div>

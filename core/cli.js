@@ -854,7 +854,7 @@ function cmdOverview(args) {
                 : formatCurrency(pricing, r.cost ?? 0);
         process.stdout.write(`  ${paint.gray(String(i).padStart(2))} ${paint.cyan((RUNTIME_LABEL[r.runtime] ?? r.runtime).padEnd(11))} ` +
             `${paint.gray(relTime(r.mtime).padEnd(10))} ${paint.gray(fmtSpan(r.durationMs).padStart(9))} ` +
-            `${paint.gray(String(r.toolCalls).padStart(6))}${r.toolFails > 0 ? paint.red('✗' + r.toolFails) : '  '} ` +
+            `${paint.gray(String(r.toolCalls).padStart(6))}${r.toolFails > 0 ? paint.red('✗' + r.toolFails) : '  '}${r.toolUnknowns > 0 ? paint.yellow(` ?${r.toolUnknowns}`) : ''}${r.toolPending > 0 ? paint.gray(` 等待${r.toolPending}`) : ''} ` +
             `${fmtTokNum(r.tokens.in).padStart(10)} ${fmtTokNum(r.tokens.out).padStart(10)} ${fmtTokNum(r.tokens.cached).padStart(9)} ` +
             `${costText.padEnd(10)} ${paint.gray(clipTo(r.project, 34))}\n`);
     });

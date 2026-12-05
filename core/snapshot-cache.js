@@ -21,7 +21,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { cacheKey } from "./event-cache.js";
-const SNAPSHOT_VERSION = 1;
+const SNAPSHOT_VERSION = 6; // session/call 工具配对与安全查询序号
 const QUIET_MS = 30_000;
 export const DEFAULT_SNAPSHOT_QUERY = { buckets: 140, spanLimit: 2500, eventLimit: 400 };
 function root() {

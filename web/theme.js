@@ -11,6 +11,7 @@ import { icon } from './icons.js'
 
 const KEY = 'bb-theme'
 const mq = window.matchMedia('(prefers-color-scheme: light)')
+const embedded = window.self !== window.top
 
 /** @type {'auto'|'dark'|'light'} */
 let mode = readMode()
@@ -20,16 +21,13 @@ function readMode() {
   try {
     const q = new URLSearchParams(location.search).get('theme')
     if (q === 'auto' || q === 'dark' || q === 'light') {
-      try {
-        localStorage.setItem(KEY, q)
-      } catch {
-        /* ignore */
-      }
       return q
     }
   } catch {
     /* ignore */
   }
+  // 插件默认跟随宿主，不继承独立页面保存的手动主题。
+  if (embedded) return 'auto'
   try {
     const v = localStorage.getItem(KEY)
     if (v === 'auto' || v === 'dark' || v === 'light') return v
@@ -45,17 +43,23 @@ function readMode() {
  * 这样不依赖 DSH 内部实现，宿主换方案也不会失效。
  */
 export function hostThemeHint() {
-  if (window.self === window.top) return null
+  if (!embedded) return null
   try {
     const doc = window.parent.document
     const html = doc.documentElement
+    // DSH 的 system 偏好也会把实际解析后的明暗写入 color-scheme。
+    const scheme = getComputedStyle(html).colorScheme
+    if (scheme === 'light' || scheme === 'dark') return scheme
+    const dshSource = html.getAttribute('data-ds-theme-source')
+    if (dshSource === 'light' || dshSource === 'dark') return dshSource
+    if (doc.body?.hasAttribute('data-ds-dark-theme')) return 'dark'
     const attr = html.getAttribute('data-theme') || doc.body?.getAttribute('data-theme')
     if (attr === 'light' || attr === 'dark') return attr
     if (html.classList.contains('dark')) return 'dark'
     if (html.classList.contains('light')) return 'light'
     const bg = getComputedStyle(doc.body).backgroundColor
-    const nums = bg.match(/\d+/g)
-    if (nums && nums.length >= 3) {
+    const nums = bg.match(/[\d.]+/g)
+    if (nums && nums.length >= 3 && (nums.length === 3 || Number(nums[3]) === 1)) {
       const [r, g, b] = nums.map(Number)
       const lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255
       if (lum > 0.55) return 'light'
@@ -93,7 +97,7 @@ export function applyTheme() {
   for (const btn of document.querySelectorAll('[data-theme-toggle]')) {
     btn.innerHTML = ICONS[mode]
     btn.dataset.iconDone = '1'
-    const modeText = mode === 'auto' ? '跟随系统' : mode === 'dark' ? '深色' : '浅色'
+    const modeText = mode === 'auto' ? (embedded ? '跟随宿主' : '跟随系统') : mode === 'dark' ? '深色' : '浅色'
     const themeText = theme === 'light' ? '浅色' : '深色'
     btn.dataset.tip = `主题：${modeText}（当前${themeText}）`
     btn.setAttribute('aria-label', `主题：${modeText}，点击切换`)
@@ -104,7 +108,7 @@ export function applyTheme() {
 export function cycleTheme() {
   mode = mode === 'auto' ? 'dark' : mode === 'dark' ? 'light' : 'auto'
   try {
-    localStorage.setItem(KEY, mode)
+    if (!embedded) localStorage.setItem(KEY, mode)
   } catch {
     /* ignore */
   }
@@ -120,27 +124,27 @@ export function initTheme() {
   mq.addEventListener('change', () => {
     if (mode === 'auto') applyTheme()
   })
-  // 嵌入在宿主面板里时：宿主换主题不会触发 iframe 的 media query，
-  // 轻量轮询宿主状态（1.5s）足够，避免 MutationObserver 跨文档的复杂度。
-  if (window.self !== window.top) {
-    let last = resolvedTheme()
-    let pending = null
-    setInterval(() => {
-      if (mode !== 'auto') return
-      const next = resolvedTheme()
-      if (next === last) {
-        pending = null
-        return
+  // 宿主切主题不会触发 iframe 的 media query；观察其主题标记并即时重绘。
+  if (embedded) {
+    try {
+      const host = window.parent.document
+      const observer = new MutationObserver(() => {
+        if (mode === 'auto') applyTheme()
+      })
+      const observe = () => {
+        const options = { attributes: true, attributeFilter: ['style', 'class', 'data-theme', 'data-ds-theme-source', 'data-ds-dark-theme'] }
+        observer.observe(host.documentElement, options)
+        if (host.body) observer.observe(host.body, options)
       }
-      // 宿主判定可能抖动（背景透明/过渡动画）：连续两次一致才真正切换
-      if (pending === next) {
-        last = next
-        pending = null
-        applyTheme()
-      } else {
-        pending = next
-      }
-    }, 1500)
+      observe()
+      window.addEventListener('pagehide', () => observer.disconnect())
+      window.addEventListener('pageshow', () => {
+        observe()
+        if (mode === 'auto') applyTheme()
+      })
+    } catch {
+      /* 跨域宿主不可读时，继续跟随系统偏好。 */
+    }
   }
   document.addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('[data-theme-toggle]') : null

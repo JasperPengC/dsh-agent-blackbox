@@ -13,8 +13,8 @@ parentPort?.on('message', (msg) => {
         const session = discoverAll().find((s) => s.file === msg.file);
         if (!session)
             throw new Error(`找不到会话：${msg.file}`);
-        const { events, cached } = getSessionEvents(session, msg.full === true);
-        parentPort?.postMessage({ id: msg.id, ok: true, events, cached });
+        const { events, diagnostics, cached } = getSessionEvents(session, msg.full === true);
+        parentPort?.postMessage({ id: msg.id, ok: true, events, diagnostics, cached });
     }
     catch (err) {
         parentPort?.postMessage({ id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) });

@@ -17,8 +17,9 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, s
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
+import { countRawEvents, createDiagnostics, validDiagnostics } from "./diagnostics.js";
 /** 缓存格式版本：事件 schema 或解码逻辑变化时 +1，旧缓存自然失效 */
-const CACHE_VERSION = 3; // v3: DSH 会话合并子 agent 事件
+const CACHE_VERSION = 6; // v6: 会话调用配对与查询序号语义，联动首屏缓存失效
 const MAX_ENTRIES = 80;
 const MAX_TOTAL_BYTES = 300 * 1024 * 1024;
 /** 文件多久没变才值得缓存 */
@@ -50,6 +51,8 @@ function looksValid(parsed) {
     const p = parsed;
     if (p.v !== CACHE_VERSION)
         return false;
+    if (!validDiagnostics(p.diagnostics))
+        return false;
     if (!Array.isArray(p.events) || p.events.length === 0)
         return false;
     const first = p.events[0];
@@ -79,7 +82,7 @@ export function readEvents(session, opts) {
         catch {
             /* 忽略 */
         }
-        return { events: parsed.events, bytes: raw.byteLength };
+        return { events: parsed.events, diagnostics: parsed.diagnostics, bytes: raw.byteLength };
     }
     catch {
         rmIfExists(file);
@@ -94,7 +97,7 @@ function rmIfExists(file) {
         /* ignore */
     }
 }
-export function writeEvents(session, opts, events) {
+export function writeEvents(session, opts, events, diagnostics) {
     // 活会话不写：下一秒就失效
     if (Date.now() - session.mtime < QUIET_MS)
         return false;
@@ -105,7 +108,10 @@ export function writeEvents(session, opts, events) {
         mkdirSync(dir, { recursive: true });
         const file = join(dir, `${cacheKey(session, opts)}.json.gz`);
         const tmp = `${file}.tmp-${process.pid}`;
-        const payload = { v: CACHE_VERSION, events };
+        const observed = diagnostics ?? createDiagnostics(false);
+        if (diagnostics === undefined)
+            countRawEvents(observed, events);
+        const payload = { v: CACHE_VERSION, events, diagnostics: observed };
         writeFileSync(tmp, gzipSync(JSON.stringify(payload), { level: 3 }));
         renameSync(tmp, file); // 原子落地：避免读到写了一半的缓存
         prune();

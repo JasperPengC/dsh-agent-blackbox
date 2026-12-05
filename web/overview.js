@@ -194,7 +194,7 @@ function render() {
     { k: '输入 token', v: fmtTok(tokens.in), s: `缓存命中 ${hit}%` },
     { k: '输出 token', v: fmtTok(tokens.out), s: '' },
     { k: '缓存 token', v: fmtTok(tokens.cached), s: '' },
-    { k: '工具调用', v: String(sum((r) => r.toolCalls)), s: `${sum((r) => r.toolFails)} 次失败` },
+    { k: '工具调用', v: String(sum((r) => r.toolCalls)), s: `成功 ${sum((r) => r.toolSuccesses)} · 失败 ${sum((r) => r.toolFails)} · 未知 ${sum((r) => r.toolUnknowns)} · 等待 ${sum((r) => r.toolPending)}` },
     { k: '估算成本', v: money(cost, d.currency), s: d.unpricedModels.length ? `${d.unpricedModels.length} 个模型未定价` : '全部已定价' },
   ]
     .map((i) => `<div class="stat"><div class="stat-k">${i.k}</div><div class="stat-v">${i.v}${i.s ? ` <small>${esc(i.s)}</small>` : ''}</div></div>`)
@@ -223,7 +223,7 @@ function render() {
             <td class="num">${rel(r.mtime)}</td>
             <td class="num">${fmtSpan(r.durationMs)}</td>
             <td class="num">${r.events}</td>
-            <td class="num">${r.toolCalls}${r.toolFails ? ` <span style="color:var(--bad)">✗${r.toolFails}</span>` : ''}</td>
+            <td class="num" title="成功 ${r.toolSuccesses} · 失败 ${r.toolFails} · 未知 ${r.toolUnknowns} · 等待 ${r.toolPending}">${r.toolCalls}${r.toolFails ? ` <span style="color:var(--bad)">✗${r.toolFails}</span>` : ''}${r.toolUnknowns ? ` <span style="color:var(--warn)">?${r.toolUnknowns}</span>` : ''}${r.toolPending ? ` <span style="color:var(--text-3)">…${r.toolPending}</span>` : ''}</td>
             <td class="num">${bar}${fmtTok(r.tokens.in)} / ${fmtTok(r.tokens.out)} / ${fmtTok(r.tokens.cached)}</td>
             <td class="num">${costCell}</td>
             <td>${

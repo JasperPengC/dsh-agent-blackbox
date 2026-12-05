@@ -31,7 +31,10 @@ function entryToSummary(session, entry) {
         session,
         events: entry.events,
         toolCalls: entry.toolCalls,
+        toolSuccesses: entry.toolSuccesses,
         toolFails: entry.toolFails,
+        toolUnknowns: entry.toolUnknowns,
+        toolPending: entry.toolPending,
         tools: entry.tools ?? {},
         tokens: entry.tokens,
         byModel: entry.tokensByModel ?? {},
@@ -79,7 +82,10 @@ function cachedSummary(session) {
         mtime: session.mtime,
         events: summary.events,
         toolCalls: summary.toolCalls,
+        toolSuccesses: summary.toolSuccesses,
         toolFails: summary.toolFails,
+        toolUnknowns: summary.toolUnknowns,
+        toolPending: summary.toolPending,
         tokens: summary.tokens,
         durationMs: summary.durationMs,
         models: summary.models,
@@ -117,7 +123,10 @@ function cardOf(summary, pricing, unpriced) {
         durationMs: summary.durationMs,
         events: summary.events,
         toolCalls: summary.toolCalls,
+        toolSuccesses: summary.toolSuccesses,
         toolFails: summary.toolFails,
+        toolUnknowns: summary.toolUnknowns,
+        toolPending: summary.toolPending,
         tokens: summary.tokens,
         missingPrice,
         blockedMs: summary.blockedMs,
@@ -157,12 +166,15 @@ export function computeCompare(opts) {
         durationMs: delta(left.durationMs, right.durationMs),
         events: delta(left.events, right.events),
         toolCalls: delta(left.toolCalls, right.toolCalls),
+        toolSuccesses: delta(left.toolSuccesses, right.toolSuccesses),
         toolFails: delta(left.toolFails, right.toolFails),
+        toolUnknowns: delta(left.toolUnknowns, right.toolUnknowns),
+        toolPending: delta(left.toolPending, right.toolPending),
         tokensIn: delta(left.tokens.in, right.tokens.in),
         tokensOut: delta(left.tokens.out, right.tokens.out),
         tokensCached: delta(left.tokens.cached, right.tokens.cached),
         cacheHitRate: delta(left.cacheHitRate, right.cacheHitRate),
-        cost: delta(left.cost ?? 0, right.cost ?? 0),
+        cost: left.cost === undefined || right.cost === undefined ? null : delta(left.cost, right.cost),
         blockedMs: delta(left.blockedMs, right.blockedMs),
         checkpoints: delta(left.checkpoints, right.checkpoints),
     };
@@ -191,7 +203,7 @@ export function computeCompare(opts) {
 }
 /** 合并两侧工具分布，按"总调用次数"倒序 —— 差异最大的排前面 */
 function compareTools(leftTools, rightTools) {
-    const zero = { calls: 0, fails: 0, ms: 0 };
+    const zero = { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };
     const names = new Set([...Object.keys(leftTools), ...Object.keys(rightTools)]);
     return [...names]
         .map((tool) => ({ tool, left: leftTools[tool] ?? zero, right: rightTools[tool] ?? zero }))

@@ -18,6 +18,7 @@ import { buildIndex, extendIndex } from "./projector.js";
 import { createReader, discoverAll } from "./sources.js";
 import { readEvents, writeEvents } from "./event-cache.js";
 import { readSessionHead } from "./session-head.js";
+import { countRawEvents, createDiagnostics } from "./diagnostics.js";
 /** 大会话默认只加载尾部：首次打开从 4 秒降到亚秒，且不阻塞别人 */
 export const FULL_LOAD_LIMIT = 24 * 1024 * 1024;
 export const TAIL_BYTES = 8 * 1024 * 1024;
@@ -26,23 +27,45 @@ function ndjsonSource(file, follow) {
     const tail = new NdjsonTail(file);
     let ix = buildIndex([], { file });
     let primed = false;
+    const diagnostics = createDiagnostics();
+    const admit = (events) => {
+        const base = ix.events.length;
+        return events.map((event, i) => {
+            const seq = base + i;
+            if (seq === event.seq)
+                return event;
+            // 查询序号只取决于物理接纳顺序；极大或倒退的源 seq 不消耗游标空间。
+            return { ...event, seq, sourceSeq: event.sourceSeq === undefined ? event.seq : event.sourceSeq };
+        });
+    };
+    const merge = (parsed, accepted) => {
+        diagnostics.skippedLines += parsed.skipped;
+        diagnostics.salvagedLines += parsed.salvaged;
+        diagnostics.issues.push(...parsed.issues.slice(0, Math.max(0, 20 - diagnostics.issues.length)));
+        countRawEvents(diagnostics, accepted);
+    };
     return {
         file,
         follow,
         native: false,
         partial: false,
         loading: false,
+        diagnostics,
         reload() {
             if (!primed) {
-                ix = buildIndex(tail.prime().events, { file });
+                const parsed = tail.prime();
+                ix = buildIndex(admit(parsed.events), { file });
+                merge(parsed, ix.events);
                 primed = true;
                 return ix;
             }
             if (!follow)
                 return ix;
             const res = tail.poll();
+            const before = ix.events.length;
             if (res.events.length > 0)
-                ix = extendIndex(ix, res.events);
+                ix = extendIndex(ix, admit(res.events));
+            merge(res, ix.events.slice(before));
             return ix;
         },
     };
@@ -57,6 +80,9 @@ function ndjsonSource(file, follow) {
  *   · worker 不可用时退回主线程同步跑（慢，但能用）
  */
 export function decodeSessionEvents(session, full = false, depth = 0) {
+    return decodeSessionWithDiagnostics(session, full, depth).events;
+}
+export function decodeSessionWithDiagnostics(session, full = false, depth = 0) {
     const adapter = getAdapter(session.adapter);
     if (!adapter)
         throw new Error(`找不到适配器：${session.adapter}`);
@@ -97,9 +123,10 @@ export function decodeSessionEvents(session, full = false, depth = 0) {
         instance.onEnd?.('done');
     // DSH 的子 agent 是**独立会话目录**（<project>/<childId>/session.v4.jsonl.zstd），
     // 父会话里只有 subagent/catalog 事件。这里把它们合并成多 agent 执行流。
-    if (depth === 0 && session.runtime === 'dsh')
-        return mergeSubagentSessions(session, events);
-    return events;
+    const merged = depth === 0 && session.runtime === 'dsh' ? mergeSubagentSessions(session, events) : events;
+    const diagnostics = createDiagnostics(false);
+    countRawEvents(diagnostics, merged);
+    return { events: merged, diagnostics };
 }
 /** 子会话保留的事件类型（丢弃子会话自己的 run/session 生命周期，避免污染父状态） */
 const CHILD_KEEP = new Set([
@@ -216,10 +243,10 @@ export function getSessionEvents(session, full = false) {
     const opts = { full, tailBytes: TAIL_BYTES };
     const hit = readEvents(session, opts);
     if (hit)
-        return { events: hit.events, cached: true };
-    const events = decodeSessionEvents(session, full);
-    writeEvents(session, opts, events);
-    return { events, cached: false };
+        return { events: hit.events, diagnostics: hit.diagnostics, cached: true };
+    const decoded = decodeSessionWithDiagnostics(session, full);
+    writeEvents(session, opts, decoded.events, decoded.diagnostics);
+    return { ...decoded, cached: false };
 }
 /**
  * 原生会话数据源：**首帧不阻塞**。
@@ -239,14 +266,16 @@ function nativeSource(session, follow, full = false) {
         resolveReady = resolve;
     });
     let cachedHit = false;
+    let diagnostics = createDiagnostics(false);
     // 跟随模式的"文件是否增长"判断：没变就完全不做解码（live 轮询很频繁）
     let lastSize = -1;
     let lastMtime = -1;
     // 大会话只读尾部：goal/createdAt 在文件头，单独补一次（256KB pread，很便宜）
     const head = partial ? readSessionHead(session) : undefined;
-    const finish = (events) => {
+    const finish = (decoded) => {
         try {
-            ix = buildIndex(events, { file: session.file, run: session.sessionId });
+            ix = buildIndex(decoded.events, { file: session.file, run: session.sessionId });
+            diagnostics = decoded.diagnostics;
             ready = true;
             resolveReady?.();
         }
@@ -265,14 +294,16 @@ function nativeSource(session, follow, full = false) {
         void (async () => {
             try {
                 const { buildInWorker } = await import("./session-worker-client.js");
-                const { events, cached } = await buildInWorker(session, full);
-                cachedHit = cached;
-                finish(events);
+                const decoded = await buildInWorker(session, full);
+                cachedHit = decoded.cached;
+                finish(decoded);
             }
             catch {
                 // worker 不可用：退回主线程（至少能用）
                 try {
-                    finish(getSessionEvents(session, full).events);
+                    const decoded = getSessionEvents(session, full);
+                    cachedHit = decoded.cached;
+                    finish(decoded);
                 }
                 catch (err) {
                     failed = err instanceof Error ? err.message : String(err);
@@ -287,6 +318,9 @@ function nativeSource(session, follow, full = false) {
         follow,
         native: true,
         partial,
+        get diagnostics() {
+            return diagnostics;
+        },
         get loading() {
             return !ready;
         },
@@ -322,15 +356,11 @@ function nativeSource(session, follow, full = false) {
                     lastSize = size;
                     lastMtime = mtime;
                     // 绕过磁盘缓存直接解码：文件每次增长都会产生新缓存键，实时会话会把缓存目录写爆
-                    const next = decodeSessionEvents(session, full);
-                    if (partial) {
-                        // 大会话是"尾部窗口"，窗口滑动后前序事件会变化，只能重建索引
-                        if (next.length !== ix.events.length)
-                            ix = buildIndex(next, { file: session.file, run: session.sessionId });
-                    }
-                    else if (next.length > ix.events.length) {
-                        ix = extendIndex(ix, next.slice(ix.events.length));
-                    }
+                    const decoded = decodeSessionWithDiagnostics(session, full);
+                    diagnostics = decoded.diagnostics;
+                    // 适配器会补 session.end 或聚合消息，新增字节不保证旧事件仍是前缀。
+                    // 用同一次解码结果重建，保证可见 raw 与诊断计数一致。
+                    ix = buildIndex(decoded.events, { file: session.file, run: session.sessionId });
                 }
                 return ix;
             }

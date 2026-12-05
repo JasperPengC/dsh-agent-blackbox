@@ -30,7 +30,10 @@ export function initialState(runId = 'run') {
             events: 0,
             sessions: 0,
             toolCalls: 0,
+            toolSuccesses: 0,
             toolFails: 0,
+            toolUnknowns: 0,
+            toolPending: 0,
             edges: 0,
             errors: 0,
             files: 0,
@@ -38,6 +41,7 @@ export function initialState(runId = 'run') {
             costUsd: 0,
             blockedMs: 0,
         },
+        pendingCalls: {},
         files: {},
         recent: [],
     };
@@ -78,7 +82,9 @@ function ensureAgent(s, e) {
         tokens: { in: 0, out: 0, cached: 0 },
         costUsd: 0,
         calls: 0,
+        successes: 0,
         fails: 0,
+        unknowns: 0,
         files: 0,
         blockedMs: 0,
         done: false,
@@ -131,6 +137,10 @@ function addEdge(s, e) {
         count: 1,
     });
     s.stats.edges++;
+}
+/** call ID 只在一个 session 内唯一，投影与聚合共用同一配对键。 */
+function toolCallKey(session, call) {
+    return JSON.stringify([session, call]);
 }
 /**
  * 纯 reducer：消费一条事件，原地更新状态。
@@ -237,6 +247,13 @@ export function reduce(s, e) {
                 break;
             agent.calls++;
             s.stats.toolCalls++;
+            if (e.call) {
+                const key = toolCallKey(e.session, e.call);
+                if (!s.pendingCalls[key]) {
+                    s.pendingCalls[key] = true;
+                    s.stats.toolPending++;
+                }
+            }
             agent.tool = asStr(d['tool'], 'tool');
             agent.call = e.call ?? asStr(d['call']);
             transition(agent, 'tool', e.t);
@@ -245,10 +262,24 @@ export function reduce(s, e) {
         case 'tool.result': {
             if (!agent)
                 break;
-            const ok = asBool(d['ok'], true);
-            if (!ok) {
+            if (e.call) {
+                const key = toolCallKey(e.session, e.call);
+                if (s.pendingCalls[key]) {
+                    delete s.pendingCalls[key];
+                    s.stats.toolPending--;
+                }
+            }
+            if (d['ok'] === true) {
+                agent.successes++;
+                s.stats.toolSuccesses++;
+            }
+            else if (d['ok'] === false) {
                 agent.fails++;
                 s.stats.toolFails++;
+            }
+            else {
+                agent.unknowns++;
+                s.stats.toolUnknowns++;
             }
             agent.tool = undefined;
             agent.call = undefined;
@@ -350,51 +381,51 @@ export function feedAgg(agg, e) {
     agg.kinds[e.kind] = (agg.kinds[e.kind] ?? 0) + 1;
     if (e.kind === 'tool.call') {
         const tool = asStr(e.data['tool'], 'tool');
-        const rec = agg.tools[tool] ?? { calls: 0, fails: 0, ms: 0 };
+        const rec = agg.tools[tool] ?? { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };
         rec.calls++;
         agg.tools[tool] = rec;
         if (e.call) {
-            agg.open.set(e.call, { tool, at: e.t });
-            agg.spanIndex.set(e.call, agg.spans.length);
+            const key = toolCallKey(e.session, e.call);
+            agg.open.set(key, { tool, at: e.t });
+            agg.spanIndex.set(key, agg.spans.length);
             agg.spans.push({
                 call: e.call,
                 tool,
+                session: e.session,
                 agent: e.agent,
                 summary: asStr(e.data['summary'], tool),
                 start: e.t,
                 end: null,
-                ok: true,
             });
         }
         return;
     }
     if (e.kind === 'tool.result') {
-        const callId = e.call;
-        const open = callId ? agg.open.get(callId) : undefined;
-        const failed = !asBool(e.data['ok'], true);
+        const key = e.call ? toolCallKey(e.session, e.call) : undefined;
+        const open = key ? agg.open.get(key) : undefined;
+        const ok = typeof e.data['ok'] === 'boolean' ? e.data['ok'] : undefined;
+        const tool = open?.tool ?? asStr(e.data['tool'], 'unknown');
+        const rec = agg.tools[tool] ?? { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };
+        if (ok === true)
+            rec.successes++;
+        else if (ok === false)
+            rec.fails++;
+        else
+            rec.unknowns++;
         if (open) {
-            const rec = agg.tools[open.tool] ?? { calls: 0, fails: 0, ms: 0 };
-            if (failed)
-                rec.fails++;
             rec.ms += Math.max(0, asNum(e.data['ms'], e.t - open.at));
-            agg.tools[open.tool] = rec;
-            agg.open.delete(callId);
+            agg.open.delete(key);
         }
-        else {
-            const tool = asStr(e.data['tool'], 'unknown');
-            const rec = agg.tools[tool] ?? { calls: 0, fails: 0, ms: 0 };
-            if (failed)
-                rec.fails++;
-            agg.tools[tool] = rec;
-        }
-        if (callId) {
-            const idx = agg.spanIndex.get(callId);
+        agg.tools[tool] = rec;
+        if (key) {
+            const idx = agg.spanIndex.get(key);
             if (idx !== undefined) {
                 const span = agg.spans[idx];
                 if (span) {
                     span.end = e.t;
-                    span.ok = !failed;
+                    span.ok = ok;
                 }
+                agg.spanIndex.delete(key);
             }
         }
         return;
@@ -457,8 +488,11 @@ export function buildIndex(events, opts = {}) {
     const checkpoints = [];
     const agg = createAgg();
     const wall = {};
+    const failures = [];
     let n = 0;
     for (const e of normalized) {
+        if (isFailure(e))
+            failures.push(e);
         reduce(state, e);
         feedAgg(agg, e);
         n++;
@@ -484,6 +518,7 @@ export function buildIndex(events, opts = {}) {
         file: opts.file,
         run,
         events: normalized,
+        failures,
         every,
         checkpoints,
         duration,
@@ -521,6 +556,8 @@ export function extendIndex(ix, incoming) {
         reduce(state, e);
         feedAgg(ix.agg, e);
         ix.events.push(e);
+        if (isFailure(e))
+            ix.failures.push(e);
         if (e.kind === 'run.start') {
             const w = asStr(e.data['wall']);
             if (w)
@@ -558,6 +595,19 @@ function lowerBound(n, pred) {
             lo = mid + 1;
     }
     return lo;
+}
+function isFailure(e) {
+    return e.kind === 'error' || (e.kind === 'tool.result' && e.data['ok'] === false);
+}
+/** 按 seq 严格向前/向后查找，首尾返回空而不循环。index 从 0 开始。 */
+export function navigateFailure(ix, direction, seq = -1) {
+    const failures = ix.failures;
+    const count = failures.length;
+    const index = direction === 'first' ? 0 : direction === 'next'
+        ? lowerBound(count, (i) => failures[i].seq > seq)
+        : lowerBound(count, (i) => failures[i].seq >= seq) - 1;
+    const event = failures[index] ?? null;
+    return { count, index: event ? index : null, event };
 }
 function firstEventAfterSeq(ix, seq) {
     const ev = ix.events;

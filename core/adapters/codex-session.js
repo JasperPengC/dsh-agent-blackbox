@@ -14,6 +14,7 @@
  * 但 token 用量单独成事件（token_usage_record），所以成本可以直接算准。
  */
 import { asNum, asStr } from "../schema.js";
+import { codexToolResultOk } from "./tool-result.js";
 import { emitRaw, parseJsonLine, } from "./types.js";
 const obj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
 /** 纯噪声：状态快照 / 内部事件 */
@@ -184,9 +185,12 @@ export const codexSessionAdapter = {
                     }
                     case 'function_call_output':
                     case 'custom_tool_call_output': {
+                        const raw = payload['output'];
+                        const output = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? JSON.stringify(raw) : contentText(raw);
+                        const ok = codexToolResultOk(payload, output);
                         const draft = {
                             kind: 'tool.result',
-                            data: { ok: true, output: contentText(payload['output']) },
+                            data: { ...(ok === undefined ? {} : { ok }), output },
                         };
                         const callId = asStr(payload['call_id']);
                         if (callId)

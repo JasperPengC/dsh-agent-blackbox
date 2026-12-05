@@ -22,7 +22,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { openSessionSource, TAIL_BYTES } from "./session-source.js";
-import { attribution, buildIndex, extendIndex, seek, slice, } from "./projector.js";
+import { attribution, buildIndex, extendIndex, navigateFailure, seek, slice, } from "./projector.js";
 import { buildStatsReport, fmtDur } from "./report.js";
 import { compareAsync, overviewSnapshot, warmOverview } from "./overview-async.js";
 import { DEFAULT_SNAPSHOT_QUERY, readSnapshot, writeSnapshot, } from "./snapshot-cache.js";
@@ -112,6 +112,7 @@ function metaOf(ix, follow, extra = {}) {
         file: ix.file,
         duration: ix.duration,
         eventCount: ix.events.length,
+        failureCount: ix.failures.length,
         buildMs: Number(ix.buildMs.toFixed(2)),
         checkpointEvery: ix.every,
         checkpoints: ix.checkpoints.length,
@@ -128,6 +129,8 @@ function metaOf(ix, follow, extra = {}) {
             .sort((a, b) => b.calls - a.calls),
         runtime: extra.runtime ?? '',
         partial: extra.partial === true,
+        coverage: extra.partial === true ? 'tail' : 'full',
+        diagnostics: extra.diagnostics,
         loading: extra.loading === true,
         cached: extra.cached === true,
         spanCount: ix.spans.length,
@@ -251,13 +254,20 @@ export function createRouter(opts) {
                     partial: source.partial,
                     loading: false,
                     cached: true,
+                    diagnostics: source.diagnostics,
                 }),
                 title: displayTitle(sessionIdFromFile(file)) ?? null,
                 native: true,
             },
             series: { buckets: seriesOf(ix, DEFAULT_SNAPSHOT_QUERY.buckets) },
             spans: { from: 0, to: t, count: spans.length, spans },
-            state: { state, attribution: attribution(state, state.t) },
+            state: {
+                state, attribution: attribution(state, state.t),
+                failurePosition: {
+                    previous: navigateFailure(ix, 'previous', state.seq).event !== null,
+                    next: navigateFailure(ix, 'next', state.seq).event !== null,
+                },
+            },
             events: { from: 0, to: t, count: ix.events.length, events: recent },
         };
     };
@@ -461,6 +471,7 @@ export function createRouter(opts) {
                             partial: source.partial,
                             loading: source.loading,
                             cached: source.cached === true,
+                            diagnostics: source.diagnostics,
                         });
                         const eventTitle = typeof meta['title'] === 'string' ? meta['title'] : null;
                         const eventGoal = typeof meta['goal'] === 'string' ? meta['goal'] : null;
@@ -489,6 +500,7 @@ export function createRouter(opts) {
                                     partial: source.partial,
                                     loading: source.loading,
                                     cached: source.cached === true,
+                                    diagnostics: source.diagnostics,
                                 });
                                 const eventTitle = typeof meta['title'] === 'string' ? meta['title'] : null;
                                 const eventGoal = typeof meta['goal'] === 'string' ? meta['goal'] : null;
@@ -512,23 +524,27 @@ export function createRouter(opts) {
                         if (snap) {
                             json(res, {
                                 eventCount: snap.meta['eventCount'] ?? 0,
+                                failureCount: snap.meta['failureCount'],
                                 duration: snap.duration,
                                 checkpoints: snap.meta['checkpointCount'] ?? 0,
                                 follow: source.follow,
                                 loading: true,
                                 extended: false,
                                 snapshot: true,
+                                diagnostics: snap.meta['diagnostics'],
                             });
                             return;
                         }
                     }
                     json(res, {
                         eventCount: ix.events.length,
+                        failureCount: ix.failures.length,
                         duration: ix.duration,
                         checkpoints: ix.checkpoints.length,
                         follow: source.follow,
                         loading: source.loading,
                         extended: ix.extended,
+                        diagnostics: source.diagnostics,
                     });
                     return;
                 }
@@ -547,7 +563,35 @@ export function createRouter(opts) {
                         }
                     }
                     const state = seek(ix, t);
-                    json(res, { state, attribution: attribution(state, state.t) });
+                    json(res, {
+                        state, attribution: attribution(state, state.t),
+                        failurePosition: {
+                            previous: navigateFailure(ix, 'previous', state.seq).event !== null,
+                            next: navigateFailure(ix, 'next', state.seq).event !== null,
+                        },
+                    });
+                    return;
+                }
+                case '/api/failures': {
+                    const direction = url.searchParams.get('direction') ?? 'first';
+                    const raw = url.searchParams.get('seq');
+                    if (direction !== 'first' && direction !== 'next' && direction !== 'previous') {
+                        json(res, { error: 'invalid direction' }, 400);
+                        return;
+                    }
+                    if ((raw !== null && (!/^\d+$/.test(raw) || !Number.isSafeInteger(Number(raw)))) ||
+                        (direction !== 'first' && raw === null)) {
+                        json(res, { error: 'invalid seq' }, 400);
+                        return;
+                    }
+                    const seq = raw === null ? undefined : Number(raw);
+                    if (source.loading && source.whenReady) {
+                        void source.whenReady()
+                            .then(() => json(res, navigateFailure(source.reload(), direction, seq)))
+                            .catch(() => json(res, { error: 'failed to load failures' }, 500));
+                        return;
+                    }
+                    json(res, navigateFailure(ix, direction, seq));
                     return;
                 }
                 case '/api/spans': {

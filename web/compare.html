@@ -8,9 +8,16 @@
     <script>
       /* 先定主题再渲染样式，避免刷新时闪一下 */
       try {
-        var m = localStorage.getItem('bb-theme') || 'auto'
-        document.documentElement.dataset.theme =
-          m === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : m
+        var embedded = window.self !== window.top
+        var q = new URLSearchParams(location.search).get('theme')
+        var m = /^(auto|light|dark)$/.test(q) ? q : embedded ? 'auto' : localStorage.getItem('bb-theme') || 'auto'
+        var hostTheme
+        if (embedded) {
+          try { hostTheme = getComputedStyle(window.parent.document.documentElement).colorScheme } catch (e) {}
+        }
+        document.documentElement.dataset.theme = m === 'auto'
+          ? /^(light|dark)$/.test(hostTheme) ? hostTheme : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+          : m
       } catch (e) {}
     </script>
     <link rel="stylesheet" href="style.css" />

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
+import { fileURLToPath } from 'node:url'
 
 const plugin = await import('../lib/index.js')
 
@@ -23,7 +24,7 @@ test('serves the panel and API through a host web server', async () => {
         },
       })
     },
-  })
+  }, { file: fileURLToPath(new URL('../fixtures/mission-demo.ndjson', import.meta.url)) })
   assert.equal(typeof handler, 'function')
 
   const server = http.createServer((req, res) => handler(req, res))
@@ -35,6 +36,10 @@ test('serves the panel and API through a host web server', async () => {
     assert.match(await page.text(), /agent-blackbox|黑匣|会话/)
     const live = await (await fetch(`${base}/blackbox/api/live`)).json()
     assert.equal(typeof live.eventCount, 'number')
+    const failures = await (await fetch(`${base}/blackbox/api/failures?direction=first`)).json()
+    assert.ok(failures.count > 0)
+    assert.equal(typeof failures.event.seq, 'number')
+    assert.equal((await fetch(`${base}/blackbox/failure-navigation.js`)).status, 200)
   } finally {
     server.close()
   }

@@ -99,7 +99,7 @@
   --text: #0f172a;
   --text-2: #334155;
   --text-3: #475569;
-  --text-4: #5b6b81;
+  --text-4: #59687e;
 
   --accent: #0369a1;
   --accent-dim: rgba(3, 105, 161, 0.10);
@@ -421,6 +421,11 @@ main {
 /* ── 底栏 ─────────────────────────────────────────────────────────────── */
 .transport { grid-row: 4; border-top: 1px solid var(--line); background: var(--chrome-bottom); display: flex; flex-direction: column; min-height: 0; }
 .controls { flex: none; height: 38px; display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-3); }
+.failure-nav { display: flex; flex: none; align-items: center; gap: 6px; min-height: 30px; padding: 2px var(--sp-3); }
+.failure-count { color: var(--text-2); font-size: var(--fs-xs); font-family: var(--mono); white-space: nowrap; }
+.failure-nav .pill-btn { white-space: nowrap; }
+.failure-nav .pill-btn:disabled { opacity: .4; cursor: default; }
+.drawer-failure-nav { flex-wrap: wrap; padding: 8px var(--sp-4); border-bottom: 1px solid var(--line); }
 .icon-btn.primary { width: 30px; height: 26px; background: var(--surface-2); color: var(--text); }
 .panel-toggle { display: none; }
 .pill-btn {
@@ -459,7 +464,7 @@ main {
 .drawer-head .icon-btn { margin-left: auto; }
 .drawer-body {
   margin: 0; padding: var(--sp-3) var(--sp-4); overflow: auto; flex: 1;
-  font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.6; color: #cfe0f7;
+  font-family: var(--mono); font-size: var(--fs-xs); line-height: 1.6; color: var(--text-2);
   white-space: pre-wrap; word-break: break-word; background: var(--code-bg);
 }
 .drawer-foot { display: flex; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--line); }
@@ -738,7 +743,7 @@ body.no-span .wf-pane .pane-head { padding-bottom: 4px; }
 :root[data-theme='light'] .agent-feed div.k-err { border-color: rgba(185, 28, 28, .5); color: #b91c1c; }
 :root[data-theme='light'] .agent-feed div.k-msg { border-color: rgba(109, 40, 217, .4); color: #6d28d9; }
 :root[data-theme='light'] .rrow.is-err .d { color: #b91c1c; }
-:root[data-theme='light'] .pill-btn.on { background: rgba(4, 120, 87, .10); border-color: rgba(4, 120, 87, .4); color: #047857; }
+:root[data-theme='light'] .pill-btn.on { background: rgba(4, 120, 87, .10); border-color: rgba(4, 120, 87, .4); color: #047451; }
 :root[data-theme='light'] .chipbtn.on { color: #fff; background: var(--accent); }
 :root[data-theme='light'] ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
 :root[data-theme='light'] .live-pill { color: #047857; }
@@ -826,6 +831,14 @@ tbody tr.is-cursor td { background: var(--accent-dim); box-shadow: inset 2px 0 0
   color: var(--text); background: none; border-color: transparent;
 }
 .switch-btn:active { color: var(--accent); }
+
+.diagnostics { flex-shrink: 0; padding: 6px 18px; border-bottom: 1px solid var(--line); color: var(--text-3); font-size: 11px; max-height: 24vh; overflow-y: auto; }
+.diagnostics summary { cursor: pointer; overflow-wrap: anywhere; }
+.diagnostics.has-issues summary { color: var(--warn); }
+.diagnostics-body { padding: 4px 0 2px; line-height: 1.6; overflow-wrap: anywhere; }
+.diagnostics-body p { margin: 4px 0; }
+.diagnostics-body ol { margin: 4px 0; padding-left: 24px; }
+.raw-line em { color: var(--warn); font-style: normal; }
 .switcher { position: fixed; inset: 0; z-index: 42; background: var(--backdrop); }
 .switcher-box {
   position: absolute; top: 56px; left: 24px; width: min(560px, 92vw);

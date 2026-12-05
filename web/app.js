@@ -30,6 +30,7 @@ import { hydrateIcons, icon, kindIcon } from './icons.js'
 import { initTooltips } from './tooltip.js'
 import { getPins, onPinsChange, togglePin } from './pins.js'
 import { emptyStateMessage, listNeedsRebuild } from './list-state.js'
+import { createFailureNavigation } from './failure-navigation.js'
 
 import {
   brushWindow,
@@ -72,6 +73,7 @@ function refreshPalette() {
     brushFill: g('--cv-brush-fill'),
     brushLine: g('--cv-brush-line'),
     fail: g('--cv-fail'),
+    unknown: g('--warn'),
     cached: g('--cv-cached'),
     cachedArea: g('--cv-cached-area'),
     in: g('--cv-in'),
@@ -172,9 +174,12 @@ function withFile(path) {
   return file === null || file === '' ? path : `${path}${sep}file=${encodeURIComponent(file)}`
 }
 async function api(path) {
+  const gen = dataGen
   const res = await fetch(withFile(path), { cache: 'no-store' })
   if (!res.ok) throw new Error(`${path} → ${res.status}`)
-  return res.json()
+  const result = await res.json()
+  if (gen !== dataGen) throw new DOMException('会话已切换', 'AbortError')
+  return result
 }
 
 // ── 状态 ──────────────────────────────────────────────────────────────────
@@ -210,6 +215,8 @@ let cursorIndex = -1
 let visibleRows = []
 let drawerData = null
 let seekSeq = 0
+let staticReq = 0
+const failureNav = createFailureNavigation(api, renderFailureNavigation)
 let lastSeekAt = 0
 let lastListAt = 0
 let lastPlayingTick = 0
@@ -482,9 +489,14 @@ async function switchSession(file) {
     clearInterval(liveTimer)
     liveTimer = null
   }
-  dataGen++
+  const gen = ++dataGen
+  seekSeq++
+  failureNav.reset(0)
+  closeDrawer()
   // 重置数据层（保留筛选/标签页等 UI 偏好）
   meta = null
+  renderDiagnostics()
+  $('#notice').hidden = true
   state = null
   attr = null
   spans = []
@@ -514,14 +526,16 @@ async function switchSession(file) {
   armLoadingNotice()
   try {
     await loadStatic()
+    if (gen !== dataGen) return
     // 默认跟随最新：切会话后不要停留在"不跟随"的状态
     following = true
     await seek(meta.duration)
+    if (gen !== dataGen) return
     mark(...Object.keys(renderers))
     markDataReady()
     if (meta.follow) liveTimer = setInterval(liveTick, 800)
   } catch (err) {
-    showError(err)
+    if (gen === dataGen) showError(err)
   }
 }
 
@@ -855,6 +869,8 @@ function disarmLoadingNotice() {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function loadStatic() {
+  const gen = dataGen
+  const request = ++staticReq
   armLoadingNotice()
   document.querySelector('main')?.setAttribute('aria-busy', 'true')
   // 大会话的索引在 worker 里构建：先拿到 loading=true 的元信息，
@@ -875,6 +891,7 @@ async function loadStatic() {
     if (m.loading === true) throw new Error('会话解码超时')
   }
   const [sp, se] = await Promise.all([api('api/spans?limit=2500'), api('api/series?buckets=140')])
+  if (gen !== dataGen || request !== staticReq) return
   // 数据就绪：先测量尺寸（此刻才需要），再单独一帧分配画布
   // （Retina 下 backing store 是 3200×2000 级、~25MB，不能和数据渲染挤在同一任务）
   requestAnimationFrame(() => {
@@ -885,6 +902,7 @@ async function loadStatic() {
   disarmLoadingNotice()
   document.querySelector('main')?.removeAttribute('aria-busy')
   meta = m
+  failureNav.reset(m.failureCount ?? 0)
   spans = sp.spans
   series = se.buckets
   rebuildActivityTimes()
@@ -897,21 +915,30 @@ async function loadStatic() {
 }
 
 async function refreshStatic() {
+  const gen = dataGen
+  const request = ++staticReq
   const [m, sp, se] = await Promise.all([
     api('api/meta'),
     api('api/spans?limit=2500'),
     api('api/series?buckets=140'),
   ])
+  if (gen !== dataGen || request !== staticReq) return false
   const spanChanged = sp.spans.length !== spans.length
+  seekSeq++
   meta = m
+  failureNav.refresh(m.failureCount ?? 0, m.native === true)
+  if (m.native === true && drawerData?.kind) closeDrawer()
   spans = sp.spans
   series = se.buckets
   rebuildActivityTimes()
   mark('chrome', 'spark', 'waterfall', 'timelineStatic')
   if (spanChanged) mark('list')
+  return true
 }
 
-async function seek(t) {
+async function seek(t, options = {}) {
+  const gen = dataGen
+  if (!options.failure) failureNav.reset(meta?.failureCount ?? 0)
   const target = clamp(t, 0, meta ? meta.duration : 0)
   // 跳到窗口外（比如从事件列表点一条久远的事件）→ 平移窗口把它包进来，
   // 保持当前缩放级别；直接复位到全量会让人"刚缩好的窗口没了"
@@ -921,15 +948,18 @@ async function seek(t) {
   const my = ++seekSeq
   try {
     const r = await api(`api/state?t=${Math.round(target)}`)
-    if (my !== seekSeq) return
+    if (my !== seekSeq || gen !== dataGen) return false
     state = r.state
     attr = r.attribution
+    if (!options.failure) failureNav.context(r.state.seq, r.failurePosition)
     mark('agents', 'attribution', 'kpis', 'chrome', 'list')
     if (playing) mark('waterfall')
     else scheduleWindowEvents()
     if (focusMode && (playing || (following && meta?.follow))) updateFocus(target)
+    return true
   } catch {
     /* 文件正在写时的瞬时失败，下一轮会补上 */
+    return false
   }
 }
 
@@ -1219,16 +1249,21 @@ function ensureLiveLoop() {
 
 async function liveTick() {
   if (!meta?.follow) return
+  const gen = dataGen
   try {
     const l = await api('api/live')
-    if (l.eventCount === (meta.eventCount ?? -1)) return
-    await refreshStatic()
-    if (following) await seek(meta.duration)
+    if (l.eventCount === (meta.eventCount ?? -1) && l.duration === meta.duration && l.failureCount === meta.failureCount && JSON.stringify(l.diagnostics) === JSON.stringify(meta.diagnostics)) return
+    if (!await refreshStatic() || gen !== dataGen) return
+    await seek(following ? meta.duration : currentT, { failure: !following })
     scheduleWindowEvents()
   } catch { /* 忽略瞬时错误 */ }
 }
 
 function setPlaying(v) {
+  if (v) {
+    seekSeq++
+    failureNav.reset(meta?.failureCount ?? 0)
+  }
   playing = v
   document.body.classList.toggle('is-playing', v)
   // 暂停后恢复完整时间窗的事件（回放时窗口只到播放头）
@@ -1251,6 +1286,7 @@ function projectFromFile(file) {
 }
 
 function renderChrome() {
+  renderDiagnostics()
   if (!meta) return
   renderWindowChip()
   const goal = (state?.run?.goal || '').trim()
@@ -1308,7 +1344,7 @@ function renderChrome() {
   $('#btnFocus')?.classList.toggle('on', focusMode)
   const st = state?.stats
   if (st) {
-    const toolPart = `工具 <b>${st.toolCalls}</b>${st.toolFails ? ` <span style="color:var(--bad)">✗${st.toolFails}</span>` : ''}`
+    const toolPart = `工具 <b>${st.toolCalls}</b>${st.toolFails ? ` <span style="color:var(--bad)">✗${st.toolFails}</span>` : ''}${st.toolUnknowns ? ` <span style="color:var(--warn)">未知 ${st.toolUnknowns}</span>` : ''}`
     $('#stageSub').innerHTML = `${meta.agents?.length ?? 0} 个 agent · ${toolPart} · ${fmtTok(st.tokens.in)}↑ ${fmtTok(st.tokens.out)}↓`
   }
 }
@@ -1376,6 +1412,31 @@ function showPartial() {
   notice.hidden = false
 }
 
+function renderDiagnostics() {
+  const panel = $('#diagnostics')
+  if (!panel) return
+  if (!meta) {
+    panel.hidden = true
+    panel.open = false
+    $('#diagnosticsSummary').textContent = ''
+    $('#diagnosticsBody').textContent = ''
+    return
+  }
+  const d = meta.diagnostics
+  const labels = [`文件读取范围：${meta.coverage === 'tail' || meta.partial ? '尾部窗口' : '完整文件'}`]
+  const fields = [['skippedLines', '丢弃行'], ['salvagedLines', '降级保留'], ['rawEvents', 'raw 事件'], ['truncatedEvents', '原始内容截断']]
+  if (d) for (const [key, label] of fields) if (typeof d[key] === 'number' && d[key] > 0) labels.push(`${label} ${d[key]}`)
+  const unmeasured = d && (d.skippedLines === null || d.salvagedLines === null)
+  if (unmeasured) labels.push('行损失未计量')
+  $('#diagnosticsSummary').textContent = labels.join(' · ')
+  panel.classList.toggle('has-issues', !!d && (d.skippedLines > 0 || d.salvagedLines > 0 || d.truncatedEvents > 0))
+  const issues = (d?.issues || []).slice(0, 20)
+  $('#diagnosticsBody').innerHTML =
+    (unmeasured ? '<p>原生适配器未计量过滤或降级的行数；文件读取范围仅描述本次读取的文件字节范围。</p>' : '') +
+    (issues.length ? `<ol>${issues.map((issue) => `<li>第 ${esc(issue.line)} 行：${esc(issue.error)}</li>`).join('')}</ol>` : '<p>已观察事件没有解析问题明细。</p>')
+  panel.hidden = false
+}
+
 // ── KPI ───────────────────────────────────────────────────────────────────
 const KPI_FIELDS = [
   { key: 'events', label: '事件', get: (st) => st.events },
@@ -1392,6 +1453,9 @@ function renderKpis() {
     st.events,
     st.toolCalls,
     st.toolFails,
+    st.toolSuccesses,
+    st.toolUnknowns,
+    st.toolPending,
     st.blockedMs,
     st.tokens,
     meta?.duration,
@@ -1431,9 +1495,9 @@ function renderKpis() {
     {
       k: '工具调用',
       v: String(st.toolCalls),
-      s: st.toolFails > 0 ? `${st.toolFails} 次失败` : '全部成功',
+      s: `成功 ${st.toolSuccesses} · 失败 ${st.toolFails} · 未知 ${st.toolUnknowns} · 等待 ${st.toolPending}`,
       bad: st.toolFails > 0,
-      tip: `工具调用总数；其中失败 ${st.toolFails} 次`,
+      tip: `工具调用总数；成功 ${st.toolSuccesses} · 失败 ${st.toolFails} · 未知 ${st.toolUnknowns} · 等待 ${st.toolPending}；只有明确成功与失败的返回可用于成功率`,
     },
     {
       k: '阻塞',
@@ -1602,7 +1666,7 @@ function renderStageFeed() {
           const km = kindMeta[e.kind] || {}
           return `<button class="sf-row" data-t="${e.t}" data-seq="${e.seq ?? ''}">
             <span class="sf-t">${fmtT(e.t)}</span>
-            <span class="sf-g" style="color:${km.color || 'var(--text-4)'}">${kindIcon(e.kind)}</span>
+            <span class="sf-g" style="color:${km.color || 'var(--text-4)'}">${kindIcon(e.kind === 'tool.result' ? e.data.ok === true ? 'check' : e.data.ok === false ? 'cross' : 'help' : e.kind)}</span>
             <span class="sf-a">${esc(e.agent || '')}</span>
             <span class="sf-x">${eventLine(e)}</span>
           </button>`
@@ -1713,11 +1777,13 @@ function wfRowHTML(i, s, maxDur, maxEnd) {
   const ms = s.end === null ? null : s.end - s.start
   const width = Math.max(0.6, ((ms ?? maxDur * 0.5) / maxDur) * 100)
   const posPct = (s.start / maxEnd) * 100
-  const color = s.ok ? toolColor(s.tool) : 'var(--bad)'
-  return `<div class="wf-row wf-virtual ${s.ok ? '' : 'is-fail'}" data-i="${i}" data-t="${s.start}" style="top:${i * WF_ROW_H}px" data-tip="${esc(`${s.tool} · ${s.summary} · 开始 ${fmtT1(s.start)} · 耗时 ${ms === null ? '进行中' : fmtDur(ms)}`)}">
-    <div class="wf-label"><b style="color:${color}">${esc(s.tool)}</b> ${esc(String(s.summary).slice(0, 34))}</div>
-    <div class="wf-track"><div class="wf-pos" style="left:${posPct}%"></div><div class="wf-bar ${s.ok ? '' : 'fail'}" style="width:${width}%;background:${color};opacity:${s.end === null ? 1 : 0.78}"></div></div>
-    <div class="wf-dur">${ms === null ? '…' : fmtDur(ms)}</div>
+  const outcome = s.end === null ? '等待结果' : s.ok === true ? '成功' : s.ok === false ? '失败' : '未知'
+  const failed = s.end !== null && s.ok === false
+  const color = s.end === null ? 'var(--text-3)' : s.ok === true ? toolColor(s.tool) : failed ? 'var(--bad)' : 'var(--warn)'
+  return `<div class="wf-row wf-virtual ${failed ? 'is-fail' : ''}" data-i="${i}" data-t="${s.start}" style="top:${i * WF_ROW_H}px" data-tip="${esc(`${s.tool} · ${s.summary} · ${outcome} · 开始 ${fmtT1(s.start)} · 耗时 ${ms === null ? '等待结果' : fmtDur(ms)}`)}">
+    <div class="wf-label"><b style="color:${color}">${esc(s.tool)}</b> <span style="color:${color}">${outcome}</span> ${esc(String(s.summary).slice(0, 34))}</div>
+    <div class="wf-track"><div class="wf-pos" style="left:${posPct}%"></div><div class="wf-bar ${failed ? 'fail' : ''}" style="width:${width}%;background:${color};opacity:${s.end === null ? 1 : 0.78}"></div></div>
+    <div class="wf-dur">${ms === null ? '等待结果' : fmtDur(ms)}</div>
   </div>`
 }
 
@@ -1793,7 +1859,7 @@ function renderWaterfall() {
   if (!dataReady) return
   const reveal = revealMode()
   let inView = spans.filter((s) => intersects(s.start, s.end, view))
-  if (reveal) inView = inView.filter((s) => s.start <= currentT + 1)
+  if (reveal) inView = inView.filter((s) => s.start <= currentT).map((s) => s.end === null || s.end > currentT ? { ...s, end: null, ok: undefined } : s)
   const wfSig = JSON.stringify([
     spans.length,
     Math.round(view.from),
@@ -1802,13 +1868,12 @@ function renderWaterfall() {
     wfTool,
     meta?.duration,
     reveal ? inView.length : -1,
-    // 工具完成时 end 会变：取尾部若干项的 end，避免"完成状态不更新"
-    spans.slice(-40).map((x) => x.end ?? -1).join(','),
-    spans.slice(-40).filter((x) => !x.ok).length,
+    // 回放越过返回时间时，使用已揭示跨度的状态使完成与失败过滤更新。
+    inView.map((s) => [s.call, s.start, s.end, s.ok]),
   ])
   if (unchanged('waterfall', wfSig)) return
   renderLegend(inView)
-  let pool = onlyFail ? inView.filter((s) => !s.ok) : inView
+  let pool = onlyFail ? inView.filter((s) => s.ok === false) : inView
   if (wfTool) pool = pool.filter((s) => s.tool === wfTool)
   const list = pool.slice(-WF_LIMIT)
   const fullWin = meta ? isFullWindow(view, meta.duration) : true
@@ -1900,7 +1965,7 @@ function eventLine(e) {
   switch (e.kind) {
     case 'tool.call': return `<b>${esc(e.agent)}</b> ${esc(d.tool)} <span>${esc(String(d.summary || '').slice(0, 80))}</span>`
     case 'tool.result':
-      return `<b>${esc(e.agent)}</b> ${kindIcon(d.ok === false ? 'cross' : 'check')} <span>${esc(String(d.output || d.error || '').slice(0, 100))}</span>`
+      return `<b>${esc(e.agent)}</b> ${kindIcon(d.ok === false ? 'cross' : d.ok === true ? 'check' : 'help')} <span>${d.ok === true ? '成功' : d.ok === false ? '失败' : '未知'} · ${esc(String(d.output || d.error || '').slice(0, 100))}</span>`
     case 'message.agent': case 'think': case 'message.user':
       return `<b>${esc(e.agent || 'user')}</b> <span>${esc(String(d.text || '').slice(0, 120))}</span>`
     case 'status': return `<b>${esc(e.agent)}</b> <span>${esc(d.state)} ${esc(d.reason || '')}</span>`
@@ -1912,7 +1977,7 @@ function eventLine(e) {
     case 'run.end': return `<span>任务结束 · ${esc(d.status || '')}</span>`
     case 'session.start': return `<b>${esc(e.agent)}</b> <span>${esc(d.runtime || '')} ${esc(d.model || '')} 上线</span>`
     case 'session.end': return `<b>${esc(e.agent)}</b> <span>下线</span>`
-    case 'raw': return `<span class="raw-line">${esc(rawLineSummary(d))}</span>`
+    case 'raw': return `<span class="raw-line">${esc(rawLineSummary(d))}${d.truncated === true ? ` <em>已截断 · 原始 ${esc(d.originalLength)} 字符</em>` : ''}</span>`
     default: return `<span>${esc(rawLineSummary(d))}</span>`
   }
 }
@@ -1957,7 +2022,7 @@ function renderList() {
       visibleRows.push(e)
       html += `<div class="rrow ${e.kind === 'error' ? 'is-err' : ''}" data-idx="${visibleRows.length - 1}" data-seq="${e.seq}">
         <div class="t">${fmtT(e.t)}</div>
-        <div class="g" style="color:${km.color || 'var(--text-4)'}">${kindIcon(e.kind)}</div>
+        <div class="g" style="color:${km.color || 'var(--text-4)'}">${kindIcon(e.kind === 'tool.result' ? e.data.ok === true ? 'check' : e.data.ok === false ? 'cross' : 'help' : e.kind)}</div>
         <div class="d">${text}</div></div>`
     }
     const clipped = eventsMeta.count > windowEvents.length
@@ -1965,15 +2030,16 @@ function renderList() {
       ? `回放到 ${fmtT1(currentT)} · 已展开 ${visibleRows.length} 条 · ↑↓ 选择`
       : `窗口内 ${visibleRows.length} 条${clipped ? `（共 ${eventsMeta.count} 条，显示最近 ${windowEvents.length}）` : ''} · ↑↓ 选择 · Enter 详情`
   } else if (tab === 'tools') {
-    const list = (onlyFail ? spans.filter((s) => !s.ok) : spans).slice(-500).reverse()
+    const visibleSpans = reveal ? spans.filter((s) => s.start <= currentT).map((s) => s.end === null || s.end > currentT ? { ...s, end: null, ok: undefined } : s) : spans
+    const list = (onlyFail ? visibleSpans.filter((s) => s.ok === false) : visibleSpans).slice(-500).reverse()
     for (const s of list) {
       if (q && !(s.tool + s.summary).toLowerCase().includes(q)) continue
       const ms = s.end === null ? null : s.end - s.start
       visibleRows.push(s)
       html += `<div class="rrow" data-idx="${visibleRows.length - 1}" data-t="${s.start}">
         <div class="t">${fmtT(s.start)}</div>
-        <div class="g" style="color:${s.ok ? toolColor(s.tool) : 'var(--bad)'}">${kindIcon(s.ok ? 'tool.call' : 'error')}</div>
-        <div class="d"><b>${esc(s.tool)}</b> <span>${esc(String(s.summary).slice(0, 64))} · ${ms === null ? '进行中' : fmtDur(ms)}</span></div></div>`
+        <div class="g" style="color:${s.ok === true ? toolColor(s.tool) : s.ok === false ? 'var(--bad)' : 'var(--warn)'}">${kindIcon(s.ok === true ? 'tool.call' : s.ok === false ? 'error' : 'help')}</div>
+        <div class="d"><b>${esc(s.tool)}</b> <span>${esc(String(s.summary).slice(0, 64))} · ${ms === null ? '等待结果' : `${s.ok === true ? '成功' : s.ok === false ? '失败' : '未知'} · ${fmtDur(ms)}`}</span></div></div>`
     }
     $('#rInfo').textContent = `${spans.length} 次工具调用 · 按时间倒序`
   } else {
@@ -2155,7 +2221,7 @@ function buildTimelineStatic(W, H) {
     const x0 = Math.max(spanFrom, x(s.start))
     const x1 = Math.min(spanTo, Math.max(x0 + 1.2, x(s.end ?? s.start + 1)))
     ctx.globalAlpha = s.end === null ? 0.95 : 0.5
-    ctx.fillStyle = s.ok ? toolColor(s.tool) : CV.fail
+    ctx.fillStyle = s.end === null ? CV.text : s.ok === true ? toolColor(s.tool) : s.ok === false ? CV.fail : CV.unknown
     ctx.fillRect(x0, toolY, x1 - x0, toolH)
   }
   ctx.globalAlpha = 1
@@ -2400,8 +2466,37 @@ function tAtX(clientX) {
 }
 
 // ── 抽屉 ──────────────────────────────────────────────────────────────────
-function openDrawer(data) {
-  lastFocus = document.activeElement
+function renderFailureNavigation() {
+  const nav = failureNav.state
+  for (const button of document.querySelectorAll('[data-failure]')) {
+    const action = button.dataset.failure
+    button.disabled = meta?.loading === true || nav.busy || nav.count === 0 ||
+      (action === 'previous' && !nav.previous) || (action === 'next' && !nav.next)
+  }
+  for (const label of document.querySelectorAll('[data-failure-status]')) {
+    label.textContent = nav.index === null ? `失败 ${nav.count}` : `失败 ${nav.index + 1} / ${nav.count}`
+  }
+  for (const group of document.querySelectorAll('.failure-nav')) group.setAttribute('aria-busy', String(nav.busy))
+}
+
+async function jumpFailure(direction, trigger = document.activeElement) {
+  const returnFocus = $('#drawer').hidden ? trigger : lastFocus
+  const gen = dataGen
+  const selection = ++seekSeq
+  setPlaying(false)
+  following = false
+  try {
+    const event = await failureNav.navigate(direction)
+    if (!event || gen !== dataGen || selection !== seekSeq) return
+    if (!await seek(event.t, { failure: true }) || gen !== dataGen || failureNav.state.seq !== event.seq) return
+    openDrawer(event, returnFocus)
+  } catch (err) {
+    if (gen === dataGen && err.name !== 'AbortError') showError(err)
+  }
+}
+
+function openDrawer(data, returnFocus = document.activeElement) {
+  if ($('#drawer').hidden) lastFocus = returnFocus
   drawerData = data
   const isEvent = Boolean(data.kind)
   $('#drawerTitle').textContent = isEvent
@@ -2414,6 +2509,10 @@ function openDrawer(data) {
 }
 function closeDrawer() {
   const wasOpen = !$('#drawer').hidden
+  if (wasOpen) {
+    seekSeq++
+    failureNav.refresh(meta?.failureCount ?? 0)
+  }
   $('#drawer').hidden = true
   $('#drawerBackdrop').hidden = true
   drawerData = null
@@ -2637,13 +2736,17 @@ function bindEvents() {
     $('#btnPanel').setAttribute('aria-expanded', String(open))
   })
   $('#btnRefresh').addEventListener('click', async () => {
+    const gen = dataGen
     try {
-      await refreshStatic()
+      if (!await refreshStatic() || gen !== dataGen) return
       await seek(currentT)
       scheduleWindowEvents()
     } catch (err) {
-      showError(err)
+      if (gen === dataGen) showError(err)
     }
+  })
+  document.querySelectorAll('[data-failure]').forEach((button) => {
+    button.addEventListener('click', () => void jumpFailure(button.dataset.failure, button))
   })
   $('#drawerClose').addEventListener('click', closeDrawer)
   $('#drawerBackdrop').addEventListener('click', closeDrawer)
@@ -2676,6 +2779,8 @@ function bindEvents() {
       return
     }
     if (e.target instanceof HTMLInputElement) return
+    // 原生按钮的 Enter / Space 保持默认激活，不转成播放器或列表快捷键。
+    if (e.target.closest?.('[data-failure]') && (e.code === 'Enter' || e.code === 'Space')) return
     if (!$('#drawer').hidden) {
       if (e.code === 'Escape') {
         closeDrawer()
@@ -2753,6 +2858,10 @@ window.__bb = {
   get tlSize() { return { ...tlSize } },
   get longTasks() { return window.__longTasks || [] },
   get wfTool() { return wfTool },
+  get failureNavigation() { return failureNav.state },
+  get drawerData() { return drawerData },
+  get playing() { return playing },
+  get following() { return following },
   toggleHelp: (on) => toggleHelp(on),
   showOnboard: (force) => showOnboard(force),
   showError: (msg) => showError(new Error(String(msg))),
