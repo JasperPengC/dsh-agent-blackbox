@@ -18,12 +18,13 @@ import { existsSync, openSync, closeSync, readSync, readdirSync, readFileSync, s
 import { homedir } from 'node:os';
 import { join, basename } from 'node:path';
 import { SessionTailer, readAllFrames } from "./live.js";
+import { dshSessionsRoot } from "./dsh-paths.js";
 import { dshTitleOf } from "./dsh-titles.js";
 import { cleanUserText } from "./text.js";
 export function defaultRoots() {
     const home = homedir();
     return {
-        dsh: process.env['DSH_SESSIONS_DIR'] ?? join(home, '.dsh', 'sessions'),
+        dsh: dshSessionsRoot(),
         claude: process.env['CLAUDE_PROJECTS_DIR'] ?? join(home, '.claude', 'projects'),
         codex: process.env['CODEX_SESSIONS_DIR'] ?? join(home, '.codex', 'sessions'),
     };
