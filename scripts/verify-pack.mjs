@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import http from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -10,8 +10,27 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const temporaryRoot = await mkdtemp(join(tmpdir(), 'dsh-agent-blackbox-pack-'))
+const roots = Object.fromEntries(['dsh', 'claude', 'codex'].map((name) => [name, join(temporaryRoot, `empty-${name}-root`)]))
+
+async function readFinalReliability(base) {
+  const deadline = Date.now() + 10_000
+  while (Date.now() < deadline) {
+    const response = await fetch(`${base}/blackbox/api/reliability?runtime=dsh&limit=1`)
+    assert.equal(response.status, 200)
+    const result = await response.json()
+    if (result.loading === false) return result
+    assert.equal(result.loading, true)
+    await new Promise((resolveDelay) => setTimeout(resolveDelay, 25))
+  }
+  assert.fail('reliability API remained loading after 10 seconds')
+}
 
 try {
+  await Promise.all(Object.values(roots).map((dir) => mkdir(dir)))
+  process.env['DSH_SESSIONS_DIR'] = roots.dsh
+  process.env['CLAUDE_PROJECTS_DIR'] = roots.claude
+  process.env['CODEX_SESSIONS_DIR'] = roots.codex
+
   const packOutput = execFileSync('npm', ['pack', '--json', '--ignore-scripts', '--pack-destination', temporaryRoot], {
     cwd: root,
     encoding: 'utf8',
@@ -63,7 +82,26 @@ try {
     assert.equal(reliability.status, 200)
     assert.match(await reliability.text(), /reliability|可靠性/i)
     assert.equal((await fetch(`${base}/blackbox/retry-view.js`)).status, 200)
-    assert.equal((await fetch(`${base}/blackbox/api/reliability?runtime=unsupported`)).status, 400)
+    const retriesResponse = await fetch(`${base}/blackbox/api/retries?at=999999&limit=1`)
+    assert.equal(retriesResponse.status, 200)
+    const retries = await retriesResponse.json()
+    assert.equal(typeof retries.total, 'number')
+    assert.ok(Array.isArray(retries.records))
+    assert.ok(['full', 'tail'].includes(retries.coverage))
+
+    const initialReliabilityResponse = await fetch(`${base}/blackbox/api/reliability?runtime=dsh&limit=1`)
+    assert.equal(initialReliabilityResponse.status, 200)
+    const initialReliability = await initialReliabilityResponse.json()
+    assert.equal(typeof initialReliability.loading, 'boolean')
+    const reliabilityReport = initialReliability.loading ? await readFinalReliability(base) : initialReliability
+    assert.equal(reliabilityReport.loading, false)
+    if (reliabilityReport.error !== undefined) {
+      assert.equal(typeof reliabilityReport.error, 'string')
+      assert.ok(reliabilityReport.error.length > 0)
+    } else {
+      assert.ok(Array.isArray(reliabilityReport.report.patterns))
+      assert.ok(reliabilityReport.report.coverage && typeof reliabilityReport.report.coverage === 'object')
+    }
     const live = await (await fetch(`${base}/blackbox/api/live`)).json()
     assert.equal(typeof live.eventCount, 'number')
   } finally {
