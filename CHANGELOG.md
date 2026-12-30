@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.3.0] - Local candidate (not published)
+
+### Added
+
+- Bundled the current agent-blackbox core and renderer, including retry diagnostics,
+  the reliability page and local snapshot comparison.
+- Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
+
+### Verification boundary
+
+- The DSH `0.4.0-rc.2` CLI/Web profile passed route installation and 1280×720 rendering.
+  Electron desktop theme/narrow-window behavior and non-empty narrow-screen waterfall layout
+  remain separate checks; see the README and repository acceptance record.
+- This is a local candidate only. It has not been published.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

@@ -20,6 +20,52 @@
 import { asNum, asStr } from "../schema.js";
 import { emitRaw, parseJsonLine, } from "./types.js";
 const obj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
+const sourceInteger = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+function dshSource(type, seq, data) {
+    const source = { runtime: 'dsh', type };
+    const nativeSeq = sourceInteger(seq);
+    const turn = sourceInteger(data['turn']);
+    const step = sourceInteger(data['step']);
+    if (nativeSeq !== undefined)
+        source['seq'] = nativeSeq;
+    if (turn !== undefined)
+        source['turn'] = turn;
+    if (step !== undefined)
+        source['step'] = step;
+    return source;
+}
+function retryData(type, seq, data) {
+    const result = { phase: type === 'llm/retry' ? 'scheduled' : 'started' };
+    const retryId = data['retryId'];
+    if (typeof retryId === 'string' && retryId.length > 0)
+        result['retryId'] = retryId;
+    for (const field of ['retry', 'maxRetries']) {
+        const value = sourceInteger(data[field]);
+        if (value !== undefined)
+            result[field] = value;
+    }
+    for (const field of ['provider', 'mode', 'policyKey']) {
+        const value = data[field];
+        if (typeof value === 'string' && value.length > 0)
+            result[field] = value;
+    }
+    const delayMs = data['delayMs'];
+    if (typeof delayMs === 'number' && Number.isFinite(delayMs) && delayMs >= 0)
+        result['delayMs'] = delayMs;
+    const failure = obj(data['failure']);
+    const cleanFailure = {};
+    if (typeof failure['message'] === 'string')
+        cleanFailure['message'] = failure['message'];
+    if (typeof failure['code'] === 'string')
+        cleanFailure['code'] = failure['code'];
+    const status = sourceInteger(failure['status']);
+    if (status !== undefined)
+        cleanFailure['status'] = status;
+    if (Object.keys(cleanFailure).length > 0)
+        result['failure'] = cleanFailure;
+    result['source'] = dshSource(type, seq, data);
+    return result;
+}
 /** 只记类型名、不记载荷的内部遥测事件 */
 const INTERNAL = new Set([
     'request/context',
@@ -218,6 +264,12 @@ export const dshAdapter = {
                     break;
                 }
                 case 'assistant/message': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.activity',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: { activity: 'message', source: dshSource(type, o['seq'], data) },
+                    }, time);
                     const message = obj(data['message']);
                     const blocks = Array.isArray(message['content']) ? message['content'] : [];
                     for (const raw of blocks) {
@@ -244,11 +296,32 @@ export const dshAdapter = {
                     }
                     break;
                 }
+                case 'assistant/attempt': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.activity',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: { activity: 'attempt', source: dshSource(type, o['seq'], data) },
+                    }, time);
+                    break;
+                }
+                case 'llm/retry':
+                case 'llm/retry-started': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.retry',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: retryData(type, o['seq'], data),
+                    }, time);
+                    break;
+                }
                 case 'tool/call': {
                     const name = asStr(data['name'], 'tool');
                     const args = parseArgs(data['arguments']);
+                    const nativeSeq = sourceInteger(o['seq']);
                     const draft = {
                         kind: 'tool.call',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
                         data: { tool: name, input: args, summary: summarize(name, obj(args)) },
                     };
                     const callId = asStr(data['callId']);
@@ -262,8 +335,10 @@ export const dshAdapter = {
                     const callId = asStr(message['toolCallId'] ?? data['toolCallId']);
                     const ok = message['isError'] !== true;
                     const output = textOf(message['content']);
+                    const nativeSeq = sourceInteger(o['seq']);
                     const draft = {
                         kind: 'tool.result',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
                         data: { ok, output, ...(ok ? {} : { error: output }) },
                     };
                     if (callId)

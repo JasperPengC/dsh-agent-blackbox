@@ -4,8 +4,9 @@
 
 DeepSeek Harness plugin that opens the
 [agent-blackbox](https://github.com/JasperPengC/agent-blackbox) dashboard in the
-sidebar: live session monitoring, timeline replay and a cross-session cost
-overview. It mounts inside the host process — no extra process, no extra port.
+sidebar: inspect retry and reliability evidence, replay tool timing and session
+timelines, and review cross-session cost. It mounts inside the host process — no
+extra process, no extra port.
 
 [![npm](https://img.shields.io/npm/v/dsh-agent-blackbox?label=npm&color=4f7cff)](https://www.npmjs.com/package/dsh-agent-blackbox)
 [![ci](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml/badge.svg)](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml)
@@ -17,8 +18,10 @@ overview. It mounts inside the host process — no extra process, no extra port.
 
 ## Install
 
-Current version: **0.2.0**, bundling core **0.2.1**. The panel follows DSH's theme
-immediately and includes trustworthy tool results, parse diagnostics and failure navigation.
+The published version remains **0.2.0**. The local **0.3.0** candidate bundles core
+**0.2.1** and has not been published. The npm command below installs the published
+version. The candidate follows DSH's theme immediately and includes retry evidence,
+reliability scans and snapshot comparison, trustworthy tool results, parse diagnostics and failure navigation.
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -44,6 +47,7 @@ npm test
 - **Live**: sessions that are still being written refresh incrementally
 - **Replay**: timeline zoom and brush, tool waterfall, event inspector
 - **Inspection**: separate success / failure / unknown / pending counts, parse diagnostics and failure navigation
+- **Retries and reliability**: inspect DSH retry phases and later activity evidence; scan local logs for reliability patterns and export or compare anonymous snapshots
 - **Attribution**: per-agent tools, tokens, cost and blocking relationships
 - **Overview**: cost ranking across sessions, grouped by runtime and project
 
@@ -67,11 +71,13 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 
 ## Requirements and limitations
 
-- DeepSeek Harness `>=0.2.0-rc.2 <0.3.0`; Node.js `>=22.19`
+- Candidate runtime range verified locally: `>=0.2.0-rc.2 <0.3.0-0`, `0.3.0-rc.3`, and `0.4.0-rc.2`; Node.js `>=22.19`
+- `0.4.1-alpha.1` is on the alpha channel and is not included in the supported range.
 - Sessions larger than 24 MB load an 8 MB tail window
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin
 - Embedded pages follow DSH's theme by default, independently of saved standalone preferences
+- `0.4.0-rc.2` passed isolated CLI/Web-profile install and 1280×720 rendering; Electron theme and narrow-window behavior on that runtime, plus narrow waterfall layout with tool data, remain unverified. The current DSH NEXT `2.0.29-next` / runtime `0.3.0-rc.3` has separate desktop-host evidence; each result applies only to its runtime.
 
 ## Related repositories
 

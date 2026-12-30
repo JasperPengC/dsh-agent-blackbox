@@ -26,6 +26,7 @@ export const ICONS = {
 
   // 导航
   overview: S(`<path d="M2.6 13V7.4M6.2 13V3.2M9.8 13V9.6M13.4 13V5.6" ${P}/>`),
+  reliability: S(`<path d="M8 1.8 13 3.7v3.7c0 3.1-2 5.6-5 6.8-3-1.2-5-3.7-5-6.8V3.7z" ${P}/><path d="m5.7 7.8 1.5 1.5 3.2-3.2" ${P}/>`),
   compare: S(`<path d="M3 5.4h8.2M9 3.2l2.4 2.2L9 7.6M13 10.6H4.8M7 8.4 4.6 10.6 7 12.8" ${P}/>`),
   refresh: S(`<path d="M13 8a5 5 0 1 1-1.5-3.6" ${P}/><path d="M13.2 2.4v3.2H10" ${P}/>`),
   help: S(`<circle cx="8" cy="8" r="5.6" ${P}/><path d="M6.3 6.2a1.8 1.8 0 1 1 2.5 1.7c-.5.2-.8.6-.8 1.1v.4" ${P}/><circle cx="8" cy="11.6" r=".85" fill="currentColor"/>`),

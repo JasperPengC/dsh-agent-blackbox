@@ -3,7 +3,7 @@
 [English](README.en.md) · 中文
 
 DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/JasperPengC/agent-blackbox)
-仪表盘，实时监视会话、回放时间轴、查看跨会话成本总览。宿主进程内挂载，不额外起进程或端口。
+仪表盘，检查会话重试与可靠性证据，回放工具耗时和时间轴，并查看跨会话成本总览。宿主进程内挂载，不额外起进程或端口。
 
 [![npm](https://img.shields.io/npm/v/dsh-agent-blackbox?label=npm&color=4f7cff)](https://www.npmjs.com/package/dsh-agent-blackbox)
 [![ci](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml/badge.svg)](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml)
@@ -15,8 +15,9 @@ DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/Ja
 
 ## 安装
 
-当前版本 **0.2.0**，内置核心 **0.2.1**。插件会即时跟随 DSH 明暗主题，
-并包含可信工具结果统计、解析诊断和首次 / 前后失败导航。
+已发布版本仍为 **0.2.0**；本地 **0.3.0** 候选内置核心 **0.2.1**，尚未发布。
+下面的 npm 命令安装已发布版本。候选包插件即时跟随 DSH 明暗主题，并包含重试证据、
+可靠性扫描与快照比较、可信工具结果统计、解析诊断和失败导航。
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -42,6 +43,7 @@ npm test
 - **实时**：正在写入的会话自动增量刷新
 - **回放**：时间轴缩放 / 框选、工具瀑布、事件检查器
 - **排障**：成功 / 失败 / 未知 / 等待分别统计，解析问题可追溯，失败事件可逐一定位
+- **重试与可靠性**：查看 DSH 重试阶段和后续活动证据；扫描本机日志中的可靠性模式并导出或比较匿名快照
 - **归因**：每个 agent 的工具、token、成本与阻塞关系
 - **总览**：跨会话成本排行，按 runtime / 项目分组
 
@@ -63,11 +65,13 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 
 ## 要求与限制
 
-- DeepSeek Harness `>=0.2.0-rc.2 <0.3.0`；Node.js `>=22.19`
+- Node.js `>=22.19`
+- 本地候选精确验证的 runtime 范围：`>=0.2.0-rc.2 <0.3.0-0`、`0.3.0-rc.3`、`0.4.0-rc.2`。`0.4.1-alpha.1` 属于 alpha 通道，当前未声明支持。
 - 超过 24 MB 的会话只加载尾部 8 MB
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH
 - 插件默认跟随 DSH 主题，独立页面保存的手动主题不会影响插件
+- `0.4.0-rc.2` 已通过隔离 CLI/Web profile 安装和 1280×720 页面渲染；该版本的 Electron 桌面主题与窄窗口、以及含工具数据的窄屏瀑布仍未验收。当前 DSH NEXT `2.0.29-next` / runtime `0.3.0-rc.3` 有桌面宿主实测，但每项证据只适用于对应 runtime。
 
 ## 相关仓库
 

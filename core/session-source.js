@@ -113,6 +113,8 @@ export function decodeSessionWithDiagnostics(session, full = false, depth = 0) {
         };
         if (d.call)
             e.call = d.call;
+        if (typeof d.sourceSeq === 'number' && Number.isSafeInteger(d.sourceSeq) && d.sourceSeq >= 0)
+            e.sourceSeq = d.sourceSeq;
         events.push(e);
     };
     const instance = adapter.create({ session: session.sessionId, agent: 'agent', runtime: session.runtime }, emit);
@@ -134,6 +136,8 @@ const CHILD_KEEP = new Set([
     'tool.result',
     'think',
     'message.agent',
+    'llm.retry',
+    'llm.activity',
     'message.user',
     'status',
     'usage',

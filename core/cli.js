@@ -32,6 +32,8 @@ import { computeOverview } from "./overview.js";
 import { buildIndex, seek } from "./projector.js";
 import { buildStatsReport, clipTo, fmtDur, fmtT, makePaint, renderBoard, renderEvent, renderStats, } from "./report.js";
 import { openBrowser, startServer } from "./server.js";
+import { runCaseCommand } from "./case-command.js";
+import { runReliabilityCommand } from "./reliability-command.js";
 const PKG_URL = new URL('../package.json', import.meta.url);
 const FIXTURE_URL = new URL('../fixtures/mission-demo.ndjson', import.meta.url);
 const VERSION = (() => {
@@ -95,6 +97,8 @@ agent-blackbox ${VERSION} — AI agent 的黑匣子：录下来、看得见、�
   live   [会话id]          ★ 实时监视会话（DSH / Claude Code / Codex 都能接）
   sessions                 列出本机所有 agent 会话（全 runtime）
   overview                 多会话总览 + 成本排行
+  reliability              匿名快照与本地前后比较（snapshot / compare）
+  case                     保存脱敏分类用例与离线复验（capture / verify）
   cache                    解码缓存统计（--clear 清空）
   adapters                 列出适配器与可信度
   demo                     回放内置示例（零配置）
@@ -979,6 +983,12 @@ export async function main() {
             return;
         case 'overview':
             cmdOverview(rest);
+            return;
+        case 'case':
+            process.exitCode = await runCaseCommand(rest);
+            return;
+        case 'reliability':
+            process.exitCode = await runReliabilityCommand(rest);
             return;
         case 'cache':
             cmdCache(rest);

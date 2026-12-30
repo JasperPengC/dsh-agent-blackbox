@@ -40,6 +40,14 @@ test('serves the panel and API through a host web server', async () => {
     assert.ok(failures.count > 0)
     assert.equal(typeof failures.event.seq, 'number')
     assert.equal((await fetch(`${base}/blackbox/failure-navigation.js`)).status, 200)
+    const reliabilityPage = await fetch(`${base}/blackbox/reliability`)
+    assert.equal(reliabilityPage.status, 200)
+    assert.match(await reliabilityPage.text(), /可靠性|Reliability/)
+    assert.equal((await fetch(`${base}/blackbox/reliability.js`)).status, 200)
+    assert.equal((await fetch(`${base}/blackbox/retry-view.js`)).status, 200)
+    assert.equal((await fetch(`${base}/blackbox/api/reliability?runtime=unsupported`)).status, 400)
+    const reliabilityApi = await (await fetch(`${base}/blackbox/api/live`)).json()
+    assert.equal(typeof reliabilityApi.eventCount, 'number')
   } finally {
     server.close()
   }
