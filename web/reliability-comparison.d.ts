@@ -27,9 +27,10 @@ export type ReliabilitySnapshotCoverage = {
   opaqueRawEvents: number
   truncatedEvents: number
   decoderIssues: number
+  sourceIntegrityIssues: number
   warnings: string[]
 }
-export type ReliabilitySnapshot = { schemaVersion: 2; patterns: ReliabilitySnapshotPattern[]; coverage: ReliabilitySnapshotCoverage }
+export type ReliabilitySnapshot = { schemaVersion: 3; patterns: ReliabilitySnapshotPattern[]; coverage: ReliabilitySnapshotCoverage }
 export type ReliabilityChange = 'new' | 'increased' | 'decreased' | 'unchanged' | 'not_observed'
 export type ReliabilityComparisonPattern = Pick<ReliabilitySnapshotPattern, 'fingerprint' | 'kind' | 'runtime' | 'dimensions'> & {
   beforeCount: number

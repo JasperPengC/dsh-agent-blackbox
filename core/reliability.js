@@ -205,6 +205,7 @@ export function scanReliability(options = {}) {
         opaqueRawEvents: 0,
         truncatedEvents: 0,
         decoderIssues: 0,
+        sourceIntegrityIssues: 0,
         warnings: [],
     };
     for (const session of selected) {
@@ -227,6 +228,8 @@ export function scanReliability(options = {}) {
             coverage.opaqueRawEvents += decoded.events.filter((event) => isOpaqueRawEvent(event, session.runtime)).length;
             coverage.truncatedEvents += decoded.diagnostics.truncatedEvents;
             coverage.decoderIssues += decoded.diagnostics.issues.length;
+            if (session.runtime === 'dsh' && !partial && decoded.sourceIntegrity?.complete !== true)
+                coverage.sourceIntegrityIssues++;
             const input = {
                 runtime: session.runtime,
                 sessionId: session.sessionId,
@@ -273,6 +276,8 @@ export function scanReliability(options = {}) {
         coverage.warnings.push('truncated_events_present');
     if (coverage.decoderIssues > 0)
         coverage.warnings.push('decoder_issues_present');
+    if (coverage.sourceIntegrityIssues > 0)
+        coverage.warnings.push('source_integrity_incomplete');
     const result = [...aggregate.values()].map((pattern) => ({
         fingerprint: pattern.fingerprint,
         kind: pattern.kind,

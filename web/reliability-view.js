@@ -51,6 +51,7 @@ export function coverageMessage(coverage) {
   if (coverage.rawEvents > 0) bits.push(`raw 事件 ${coverage.rawEvents}（未识别 ${coverage.opaqueRawEvents ?? coverage.rawEvents}）`)
   if (coverage.truncatedEvents > 0) bits.push(`截断事件 ${coverage.truncatedEvents}`)
   if (coverage.decoderIssues > 0) bits.push(`解码提示 ${coverage.decoderIssues}`)
+  if (coverage.sourceIntegrityIssues > 0) bits.push(`源文件完整性异常 ${coverage.sourceIntegrityIssues}`)
   return `${bits.join(' · ')}。未覆盖部分不能当作零问题；重试启动后无活动是暂时观察。`
 }
 

@@ -19,6 +19,7 @@ import { zstdDecompressSync } from 'node:zlib';
 import { dshSessionsRoot } from "./dsh-paths.js";
 const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 export const SESSION_FILE = 'session.v4.jsonl.zstd';
+const zstdDecompressWithInfo = zstdDecompressSync;
 export function sessionsRoot() {
     return dshSessionsRoot();
 }
@@ -74,7 +75,7 @@ export function decodeFrames(buf) {
         i += ZSTD_MAGIC.length;
     }
     if (starts.length === 0)
-        return { lines: [], consumed: 0, partial: buf.length > 0 };
+        return { lines: [], consumed: 0, partial: buf.length > 0, leadingBytes: false };
     let text = '';
     let consumed = starts[0] ?? 0;
     for (let k = 0; k < starts.length; k++) {
@@ -84,21 +85,25 @@ export function decodeFrames(buf) {
         const frame = buf.subarray(from, to);
         let chunk;
         try {
-            chunk = zstdDecompressSync(frame).toString('utf8');
+            const decoded = zstdDecompressWithInfo(frame, { info: true });
+            if (decoded.engine.bytesWritten !== frame.length) {
+                return { lines: splitLines(text), consumed: from, partial: true, leadingBytes: starts[0] !== 0 };
+            }
+            chunk = decoded.buffer.toString('utf8');
         }
         catch {
             // 最后一帧没写完：停在这里，偏移量不推进，等下一轮
-            return { lines: splitLines(text), consumed: from, partial: true };
+            return { lines: splitLines(text), consumed: from, partial: true, leadingBytes: starts[0] !== 0 };
         }
         // 更隐蔽的情况：截断的帧**不报错**（解码器不校验尾部），但解出来的文本
         // 不会以换行结尾。DSH 按行写，所以"末尾没有 \n"就是没写完 —— 不消费它。
         if (last && !chunk.endsWith('\n')) {
-            return { lines: splitLines(text), consumed: from, partial: true };
+            return { lines: splitLines(text), consumed: from, partial: true, leadingBytes: starts[0] !== 0 };
         }
         text += chunk;
         consumed = to;
     }
-    return { lines: splitLines(text), consumed, partial: false };
+    return { lines: splitLines(text), consumed, partial: false, leadingBytes: starts[0] !== 0 };
 }
 function splitLines(text) {
     if (text === '')
@@ -117,6 +122,7 @@ export class SessionTailer {
     #file;
     #offset = 0;
     #partial = false;
+    #leadingBytes = false;
     constructor(file, from = 0) {
         this.#file = file;
         this.#offset = from;
@@ -159,10 +165,15 @@ export class SessionTailer {
         const decoded = decodeFrames(chunk);
         this.#offset += decoded.consumed;
         this.#partial = decoded.partial;
+        if (this.#offset === decoded.consumed)
+            this.#leadingBytes = decoded.leadingBytes;
         return decoded.lines;
     }
     get waitingForFrameTail() {
         return this.#partial;
+    }
+    get leadingBytes() {
+        return this.#leadingBytes;
     }
 }
 /** 选择要监视的会话：显式路径 / 会话 id 前缀 / 最近的会话。 */

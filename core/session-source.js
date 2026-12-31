@@ -13,6 +13,8 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getAdapter } from "./adapters/index.js";
+import { projectDshContextMarkers } from "./adapters/dsh-context.js";
+import { projectDshTeamMarkers } from "./adapters/dsh-known-markers.js";
 import { NdjsonTail } from "./ndjson.js";
 import { buildIndex, extendIndex } from "./projector.js";
 import { createReader, discoverAll } from "./sources.js";
@@ -92,6 +94,7 @@ export function decodeSessionWithDiagnostics(session, full = false, depth = 0) {
     let baseT = null;
     const partial = !full && session.size > FULL_LOAD_LIMIT;
     const from = partial ? Math.max(0, session.size - TAIL_BYTES) : 0;
+    const sourceBefore = session.format === 'zstd-jsonl' ? safeFileSnapshot(session.file) : undefined;
     const reader = createReader(session, from);
     const emit = (d) => {
         let t = typeof d.t === 'number' ? Math.max(0, Math.round(d.t)) : lastT;
@@ -123,12 +126,132 @@ export function decodeSessionWithDiagnostics(session, full = false, depth = 0) {
         instance.onLine(line);
     if (!full)
         instance.onEnd?.('done');
+    const readState = session.format === 'zstd-jsonl' ? reader.state?.() : undefined;
+    const sourceAfter = session.format === 'zstd-jsonl' ? safeFileSnapshot(session.file) : undefined;
+    const stable = sourceBefore !== undefined
+        && sourceAfter !== undefined
+        && sourceBefore.dev === sourceAfter.dev
+        && sourceBefore.ino === sourceAfter.ino
+        && sourceBefore.ctime === sourceAfter.ctime
+        && sourceBefore.size === session.size
+        && sourceBefore.mtime === session.mtime
+        && sourceAfter.size === session.size
+        && sourceAfter.mtime === session.mtime;
+    const sourceIntegrity = session.format === 'zstd-jsonl'
+        ? {
+            complete: from === 0
+                && stable
+                && readState?.offset === session.size
+                && readState.partial === false
+                && readState.leadingBytes === false,
+            from,
+            consumed: readState?.offset ?? from,
+            size: sourceBefore?.size ?? 0,
+            partial: readState?.partial ?? true,
+            leadingBytes: readState?.leadingBytes ?? true,
+            stable,
+        }
+        : undefined;
     // DSH 的子 agent 是**独立会话目录**（<project>/<childId>/session.v4.jsonl.zstd），
     // 父会话里只有 subagent/catalog 事件。这里把它们合并成多 agent 执行流。
-    const merged = depth === 0 && session.runtime === 'dsh' ? mergeSubagentSessions(session, events) : events;
+    const projected = session.adapter === 'dsh'
+        ? projectDshContextEvents(events, lines, sourceIntegrity?.complete === true)
+        : events;
+    const merged = depth === 0 && session.runtime === 'dsh' ? mergeSubagentSessions(session, projected) : projected;
     const diagnostics = createDiagnostics(false);
     countRawEvents(diagnostics, merged);
-    return { events: merged, diagnostics };
+    return { events: merged, diagnostics, ...(sourceIntegrity === undefined ? {} : { sourceIntegrity }) };
+}
+function markerType(marker) {
+    if (marker.kind === 'image-offload')
+        return 'image/offload';
+    return marker.phase === 'asked' ? 'approval/asked' : 'approval/decided';
+}
+function sourceMarkerType(marker) {
+    return 'kind' in marker ? markerType(marker) : marker.type;
+}
+function sourceMarkerFamily(marker) {
+    return 'kind' in marker ? marker.kind : marker.type;
+}
+function sourceRow(value) {
+    if (typeof value !== 'string')
+        return undefined;
+    try {
+        const row = JSON.parse(value);
+        if (typeof row !== 'object' || row === null || Array.isArray(row))
+            return undefined;
+        const record = row;
+        return typeof record['type'] === 'string' && typeof record['seq'] === 'number' && Number.isSafeInteger(record['seq']) && record['seq'] >= 0
+            ? { type: record['type'], seq: record['seq'] }
+            : undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Replace a validated DSH event family atomically; unresolved/truncated raw rows stay opaque. */
+function projectDshContextEvents(events, lines, complete) {
+    if (!complete)
+        return events;
+    const contextMarkers = projectDshContextMarkers(lines, true).markers;
+    const teamMarkers = projectDshTeamMarkers(lines).markers;
+    const markers = [...contextMarkers, ...teamMarkers];
+    if (markers.length === 0)
+        return events;
+    const rawBySource = new Map();
+    const ambiguousSources = new Set();
+    events.forEach((event, index) => {
+        if (event.kind !== 'raw' || event.data['stream'] !== 'line')
+            return;
+        const source = sourceRow(event.data['line']);
+        if (!source)
+            return;
+        const key = `${source.type}\0${source.seq}`;
+        if (rawBySource.has(key))
+            ambiguousSources.add(key);
+        else
+            rawBySource.set(key, index);
+    });
+    const byFamily = new Map();
+    for (const marker of markers) {
+        const key = sourceMarkerFamily(marker);
+        const type = sourceMarkerType(marker);
+        const index = rawBySource.get(`${type}\0${marker.seq}`);
+        if (index === undefined || ambiguousSources.has(`${type}\0${marker.seq}`))
+            continue;
+        const group = byFamily.get(key) ?? [];
+        group.push({ marker, index });
+        byFamily.set(key, group);
+    }
+    const projected = [...events];
+    for (const [family, rows] of byFamily) {
+        const expected = markers.filter((marker) => sourceMarkerFamily(marker) === family);
+        if (rows.length !== expected.length || new Set(rows.map((row) => row.index)).size !== rows.length)
+            continue;
+        for (const { marker, index } of rows) {
+            const previous = projected[index];
+            if (!previous)
+                continue;
+            const type = sourceMarkerType(marker);
+            const source = { runtime: 'dsh', type, seq: marker.seq };
+            const data = 'kind' in marker && marker.kind === 'approval'
+                ? { stream: 'dsh-schema-projected', line: type, source, phase: marker.phase, ...(marker.phase === 'decided' ? { outcome: marker.outcome } : {}) }
+                : 'kind' in marker
+                    ? { stream: 'dsh-schema-projected', line: type, source, targets: marker.targets }
+                    : { stream: 'dsh-schema-projected', line: type, source };
+            projected[index] = { ...previous, sourceSeq: marker.seq, data };
+        }
+    }
+    return projected;
+}
+function safeFileSnapshot(file) {
+    try {
+        const stat = statSync(file);
+        return { size: stat.size, mtime: stat.mtimeMs, ctime: stat.ctimeMs, dev: stat.dev, ino: stat.ino };
+    }
+    catch {
+        return undefined;
+    }
 }
 /** 子会话保留的事件类型（丢弃子会话自己的 run/session 生命周期，避免污染父状态） */
 const CHILD_KEEP = new Set([

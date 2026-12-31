@@ -78,7 +78,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 - Restart DSH after upgrading the plugin
 - Embedded pages follow DSH's theme by default, independently of saved standalone preferences
 - `0.4.0-rc.2` passed isolated CLI/Web-profile install and 1280×720 rendering. In isolated Harness Dev `0.4.0-rc.2-29eaced`, a dynamic local Codex session displayed a non-empty tool waterfall and timeline in a Blackbox panel about 520 CSS px wide; the root and body had no page-level horizontal overflow. Desktop-host light/dark theme following was also verified, and the controlled retry-positive session displayed one card out of one in the isolated desktop UI. Production logs still have no real retry-positive sample. The current DSH NEXT `2.0.29-next` / runtime `0.3.0-rc.3` has separate desktop-host evidence; each result applies only to its runtime.
-- Reliability comparisons block conclusions while opaque raw records, decoder issues, or an unread tail remain. No production retry-positive record does not prove that production retries are correct.
+- Reliability comparisons block conclusions while opaque raw records, decoder issues, source-integrity issues, or an unread tail remain. Approval and image-offload events are projected only after relationship checks on a stable complete source. Deprecated team roster/mailbox records retain only a redacted type and native seq; message bodies are discarded, and queued/delivered pairing is never inferred. No production retry-positive record does not prove that production retries are correct.
 
 ## Related repositories
 

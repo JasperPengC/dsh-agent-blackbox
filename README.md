@@ -73,7 +73,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 - 升级插件后需要重启 DSH
 - 插件默认跟随 DSH 主题，独立页面保存的手动主题不会影响插件
 - `0.4.0-rc.2` 已通过隔离 CLI/Web profile 安装和 1280×720 页面渲染；在隔离 Harness Dev `0.4.0-rc.2-29eaced` 中，本机动态 Codex 会话在约 520 CSS px 宽的 Blackbox 面板内显示了非空工具瀑布和时间线，root/body 没有页面级横向溢出。桌面宿主明暗主题跟随也已验收；隔离桌面中的受控 retry-positive 会话显示了 1/1 条卡片。生产日志目前仍没有真实 retry-positive 样本。当前 DSH NEXT `2.0.29-next` / runtime `0.3.0-rc.3` 有独立桌面实测；每项证据只适用于对应 runtime。
-- 可靠性对比会在 opaque raw、解码问题或未读 tail 仍存在时阻断结论；没有生产 retry-positive 记录不代表生产重试已被证明正确。
+- 可靠性对比会在 opaque raw、解码问题、源文件完整性问题或未读 tail 仍存在时阻断结论。审批与 image offload 只在稳定完整源上通过关系校验后投影；已废弃 team roster/mailbox 记录仅保留脱敏 type 与原生 seq，不保留正文，也不推断 queued/delivered 配对。没有生产 retry-positive 记录不代表生产重试已被证明正确。
 
 ## 相关仓库
 

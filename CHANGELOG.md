@@ -8,6 +8,9 @@
   the reliability page and local snapshot comparison.
 - Added strict DSH `compaction/summary` model-call and `developer/message` tool-registry
   projections; unsupported raw shapes stay visible as incomplete coverage.
+- Added schema- and context-checked approval/image-offload projections, plus redacted
+  native-seq markers for deprecated DSH team roster/mailbox records. Opaque raw and
+  source-integrity issues continue to block incomplete comparisons.
 - Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
 
 ### Verification boundary

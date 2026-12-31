@@ -3,8 +3,8 @@ import { normalizedFailureCode, normalizedFailureStatus, normalizedProvider, nor
 const KINDS = new Set(['tool_failure', 'tool_unknown', 'retry_incomplete', 'retry_started_no_activity'])
 const RUNTIMES = new Set(['dsh', 'claude-code', 'codex'])
 const RETRY_ISSUES = new Set(['missing_phase', 'duplicate_phase', 'phase_mismatch', 'invalid_sequence', 'invalid_metadata', 'other'])
-const COVERAGE_KEYS = ['discovered', 'scanned', 'skipped', 'partial', 'unscanned', 'full', 'tail', 'rawEvents', 'opaqueRawEvents', 'truncatedEvents', 'decoderIssues']
-const COVERAGE_WARNINGS = new Set(['partial_tail_unread_head', 'some_sessions_unreadable', 'session_limit_reached', 'opaque_raw_events_present', 'truncated_events_present', 'decoder_issues_present', 'other'])
+const COVERAGE_KEYS = ['discovered', 'scanned', 'skipped', 'partial', 'unscanned', 'full', 'tail', 'rawEvents', 'opaqueRawEvents', 'truncatedEvents', 'decoderIssues', 'sourceIntegrityIssues']
+const COVERAGE_WARNINGS = new Set(['partial_tail_unread_head', 'some_sessions_unreadable', 'session_limit_reached', 'opaque_raw_events_present', 'truncated_events_present', 'decoder_issues_present', 'source_integrity_incomplete', 'other'])
 const DIMENSIONS = { tool: normalizedTool, provider: normalizedProvider, failureCode: normalizedFailureCode, failureStatus: normalizedFailureStatus }
 const PATTERN_KEYS = ['fingerprint', 'kind', 'runtime', 'dimensions', 'occurrenceCount', 'sessionCount', 'repeated']
 const MAX_PATTERNS = 10000
@@ -84,27 +84,27 @@ function snapshotOf(value, strict) {
   const source = record(value)
   if (strict) {
     exactKeys(source, ['schemaVersion', 'patterns', 'coverage'])
-    if (source.schemaVersion !== 2) invalid()
+    if (source.schemaVersion !== 3) invalid()
   }
   if (!Array.isArray(source.patterns) || source.patterns.length > MAX_PATTERNS || Object.keys(source.patterns).length !== source.patterns.length) invalid()
   const patterns = source.patterns.map((pattern) => patternOf(pattern, strict)).sort((a, b) => a.fingerprint < b.fingerprint ? -1 : a.fingerprint > b.fingerprint ? 1 : 0)
   if (new Set(patterns.map((pattern) => pattern.fingerprint)).size !== patterns.length) invalid()
-  return { schemaVersion: 2, patterns, coverage: coverageOf(source.coverage, strict) }
+  return { schemaVersion: 3, patterns, coverage: coverageOf(source.coverage, strict) }
 }
 
-/** Export anonymous snapshot schema v2; opaqueRawEvents excludes only allowlisted DSH internal markers. */
+/** Export anonymous snapshot schema v3; opaqueRawEvents excludes only allowlisted DSH metadata markers. */
 export function toReliabilitySnapshot(report) {
   return snapshotOf(report, false)
 }
 
-/** Parse a decoded JSON value and reject every field outside snapshot schema v2. */
+/** Parse a decoded JSON value and reject every field outside snapshot schema v3. */
 export function parseReliabilitySnapshot(value) {
   return snapshotOf(value, true)
 }
 
 function complete(coverage) {
   return coverage.scanned === coverage.discovered && coverage.full === coverage.scanned && coverage.warnings.length === 0 &&
-    ['skipped', 'partial', 'unscanned', 'tail', 'opaqueRawEvents', 'truncatedEvents', 'decoderIssues'].every((key) => coverage[key] === 0)
+    ['skipped', 'partial', 'unscanned', 'tail', 'opaqueRawEvents', 'truncatedEvents', 'decoderIssues', 'sourceIntegrityIssues'].every((key) => coverage[key] === 0)
 }
 
 function sameIdentity(before, after) {

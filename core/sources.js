@@ -191,7 +191,11 @@ export class TextTail {
 export function createReader(session, from = 0) {
     if (session.format === 'zstd-jsonl') {
         const tailer = new SessionTailer(session.file, from);
-        return { poll: () => tailer.poll(), reset: () => { } };
+        return {
+            poll: () => tailer.poll(),
+            reset: () => { },
+            state: () => ({ offset: tailer.offset, partial: tailer.waitingForFrameTail, leadingBytes: tailer.leadingBytes }),
+        };
     }
     const tail = new TextTail(session.file, from);
     return { poll: () => tail.poll(), reset: () => { } };
