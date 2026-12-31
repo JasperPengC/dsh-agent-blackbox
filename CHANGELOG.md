@@ -4,8 +4,10 @@
 
 ### Added
 
-- Bundled the current agent-blackbox core and renderer, including retry diagnostics,
+- Bundled `agent-blackbox-core@0.3.0-rc.1` and its renderer, including retry diagnostics,
   the reliability page and local snapshot comparison.
+- Added strict DSH `compaction/summary` model-call and `developer/message` tool-registry
+  projections; unsupported raw shapes stay visible as incomplete coverage.
 - Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
 
 ### Verification boundary
