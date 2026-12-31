@@ -14,7 +14,7 @@ import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getAdapter } from "./adapters/index.js";
 import { projectDshContextMarkers } from "./adapters/dsh-context.js";
-import { projectDshTeamMarkers } from "./adapters/dsh-known-markers.js";
+import { projectDshKnownMarkers } from "./adapters/dsh-known-markers.js";
 import { NdjsonTail } from "./ndjson.js";
 import { buildIndex, extendIndex } from "./projector.js";
 import { createReader, discoverAll } from "./sources.js";
@@ -194,8 +194,8 @@ function projectDshContextEvents(events, lines, complete) {
     if (!complete)
         return events;
     const contextMarkers = projectDshContextMarkers(lines, true).markers;
-    const teamMarkers = projectDshTeamMarkers(lines).markers;
-    const markers = [...contextMarkers, ...teamMarkers];
+    const knownMarkers = projectDshKnownMarkers(lines).markers;
+    const markers = [...contextMarkers, ...knownMarkers];
     if (markers.length === 0)
         return events;
     const rawBySource = new Map();

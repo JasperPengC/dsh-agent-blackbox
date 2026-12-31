@@ -55,6 +55,11 @@ npm test
 半边（`lib/client.js`）注册侧栏与面板；两侧复用 agent-blackbox 同一份渲染器。
 所有数据都在本机，只读本地会话文件，无网络请求。
 
+可靠性 coverage 会显式计入无法安全解释的 DSH raw。插件只把经过严格 schema 校验的
+事件投影为脱敏 type/seq 标记，不保留 compaction 错误、session ID、团队或消息内容；
+压缩 prune、goal、subagent descriptor 和 team task 状态仍保留为 opaque coverage，
+因此不完整扫描不会显示成“没有问题”。
+
 ## 开发
 
 ```bash

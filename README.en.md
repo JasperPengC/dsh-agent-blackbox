@@ -60,6 +60,13 @@ half (`lib/client.js`) registers the sidebar entry and panel. Both reuse the sam
 renderer as agent-blackbox. Everything is local: the plugin only reads local
 session files and makes no network requests.
 
+Reliability coverage keeps DSH raw events opaque whenever their meaning cannot be
+validated safely. Strict-schema projections retain only redacted event type and
+native sequence; compaction errors, session IDs, team identities and message
+content are discarded. Compaction-prune, goal, subagent-descriptor and team-task
+state still count as opaque coverage, so an incomplete scan is never presented as
+“no issues found.”
+
 ## Development
 
 ```bash
