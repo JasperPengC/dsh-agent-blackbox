@@ -11,8 +11,11 @@
 ### Verification boundary
 
 - The DSH `0.4.0-rc.2` CLI/Web profile passed route installation and 1280×720 rendering.
-  Electron desktop theme/narrow-window behavior and non-empty narrow-screen waterfall layout
-  remain separate checks; see the README and repository acceptance record.
+  In isolated Harness Dev `0.4.0-rc.2-29eaced`, a roughly 520 CSS px Blackbox panel displayed
+  a non-empty tool waterfall and timeline from a dynamic local Codex session, with no
+  page-level horizontal overflow. Desktop-host theme following also passed, and the controlled
+  retry-positive session displayed one card out of one in the isolated desktop UI. Production
+  logs still have no real retry-positive sample; see the README and repository acceptance record.
 - This is a local candidate only. It has not been published.
 
 ## [0.2.0] - 2026-12-05
