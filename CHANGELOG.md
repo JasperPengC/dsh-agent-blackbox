@@ -12,9 +12,11 @@
   native-seq markers for deprecated DSH team roster/mailbox records. Opaque raw and
   source-integrity issues continue to block incomplete comparisons.
 - Added strict, payload-free markers for catalogued DSH compaction start/end,
-  session end-seed and delivery-accepted events. Compaction-prune, goal, subagent
-  descriptor and team-task records remain opaque because their state or relationships
-  are not safely summarized by this projection.
+  session end-seed and delivery-accepted events. Added closed-schema projections for
+  compaction-prune, goal-change, subagent-descriptor and team-task records. Prune also
+  validates its current-surface span, the immediately adjacent replace and source-seq
+  citations. Unknown nested shapes, invalid relationships or malformed records keep
+  the whole event type opaque; successful markers retain only type and native sequence.
 - Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
 
 ### Verification boundary
