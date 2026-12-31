@@ -143,6 +143,8 @@ const COMPACTION_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'data', 'igno
 const COMPACTION_CONTENT_BLOCK_TYPES = new Set([
     'file', 'image', 'reasoning', 'text', 'tool-addition', 'tool-call', 'tool-removal',
 ]);
+const MODEL_SELECTION_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'data', 'ignorable']);
+const MODEL_SELECTION_DATA_FIELDS = new Set(['provider', 'model', 'reasoningEffort']);
 function isCompactionContent(value) {
     return Array.isArray(value) && value.every((raw) => COMPACTION_CONTENT_BLOCK_TYPES.has(asStr(obj(raw)['type'])));
 }
@@ -202,6 +204,29 @@ function isCompactionSummaryModelCall(event, data, time) {
         if (usageKeys.some((key) => usage[key] !== undefined && !isNonNegativeNumber(usage[key])))
             return false;
     }
+    return true;
+}
+/**
+ * Redacted marker for DSH's next-step model route selection.
+ * It is not evidence that a model request happened, so no route values are copied.
+ */
+function isModelSelectionEvent(event, data, time) {
+    if (event['type'] !== 'model/selection' || sourceInteger(event['seq']) === undefined)
+        return false;
+    if (!hasOnlyKeys(event, MODEL_SELECTION_ENVELOPE_FIELDS) || event['data'] !== data)
+        return false;
+    if (event['ignorable'] !== undefined && event['ignorable'] !== true)
+        return false;
+    if (typeof event['time'] !== 'number' || !Number.isFinite(time) || time < 0)
+        return false;
+    if (!hasOnlyKeys(data, MODEL_SELECTION_DATA_FIELDS))
+        return false;
+    if (typeof data['provider'] !== 'string' || data['provider'].length === 0)
+        return false;
+    if (typeof data['model'] !== 'string' || data['model'].length === 0)
+        return false;
+    if (data['reasoningEffort'] !== undefined && (typeof data['reasoningEffort'] !== 'string' || data['reasoningEffort'].length === 0))
+        return false;
     return true;
 }
 const DEVELOPER_MESSAGE_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'surfaceOp', 'sourceEventSeqs', 'ignorable', 'data']);
@@ -543,6 +568,22 @@ export const dshAdapter = {
                         kind: 'llm.activity',
                         sourceSeq: sourceInteger(o['seq']),
                         data: { activity: 'message', source: dshSource(type, o['seq'], data) },
+                    }, time);
+                    break;
+                }
+                case 'model/selection': {
+                    if (!isModelSelectionEvent(o, data, time)) {
+                        emitRaw(emit, JSON.stringify(o));
+                        break;
+                    }
+                    emitAt({
+                        kind: 'raw',
+                        sourceSeq: sourceInteger(o['seq']),
+                        data: {
+                            stream: 'dsh-schema-projected',
+                            line: type,
+                            source: dshSource(type, o['seq'], data),
+                        },
                     }, time);
                     break;
                 }
