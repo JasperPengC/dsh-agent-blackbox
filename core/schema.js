@@ -45,6 +45,12 @@ export const SESSION_STATES = [
     'done',
     'failed',
 ];
+/** Raw events with a schema-projected DSH marker are known metadata, not opaque payloads. */
+export function isOpaqueRawEvent(event, runtime) {
+    if (event.kind !== 'raw')
+        return false;
+    return !(runtime === 'dsh' && (event.data['stream'] === 'dsh-internal' || event.data['stream'] === 'dsh-schema-projected'));
+}
 /** kind → 展示元数据。UI 与终端共用，避免两处颜色不一致。 */
 export const KIND_META = {
     'run.start': { label: '任务开始', color: '#6ee7b7', glyph: '▶' },

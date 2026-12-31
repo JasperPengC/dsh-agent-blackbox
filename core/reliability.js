@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
 import { decodeSessionWithDiagnostics, FULL_LOAD_LIMIT } from "./session-source.js";
+import { isOpaqueRawEvent } from "./schema.js";
 import { createRetryIndex, feedRetryEvent, queryRetries } from "./retry-diagnostics.js";
 import { defaultRoots, discoverAll } from "./sources.js";
 import { normalizedTool, normalizedProvider, normalizedFailureCode, normalizedFailureStatus } from '../web/reliability-labels.js';
@@ -139,7 +140,7 @@ export function analyzeReliabilitySession(input) {
             if (record.status !== 'started' || input.partial || !record.scheduled || !record.started)
                 continue;
             // Unknown/truncated rows after the start could hide an activity observation.
-            if (input.events.some((event) => event.kind === 'raw' && event.seq > record.started.seq && !(input.runtime === 'dsh' && event.data['stream'] === 'dsh-internal')))
+            if (input.events.some((event) => event.seq > record.started.seq && isOpaqueRawEvent(event, input.runtime)))
                 continue;
             if ((input.diagnostics?.truncatedEvents ?? 0) > 0)
                 continue;
@@ -223,7 +224,7 @@ export function scanReliability(options = {}) {
                 coverage.full++;
             }
             coverage.rawEvents += decoded.diagnostics.rawEvents;
-            coverage.opaqueRawEvents += decoded.events.filter((event) => event.kind === 'raw' && !(session.runtime === 'dsh' && event.data['stream'] === 'dsh-internal')).length;
+            coverage.opaqueRawEvents += decoded.events.filter((event) => isOpaqueRawEvent(event, session.runtime)).length;
             coverage.truncatedEvents += decoded.diagnostics.truncatedEvents;
             coverage.decoderIssues += decoded.diagnostics.issues.length;
             const input = {

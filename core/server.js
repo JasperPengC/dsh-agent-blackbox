@@ -864,7 +864,12 @@ export async function startServer(opts) {
         };
         const onListening = () => {
             server.removeListener('error', onError);
-            resolvePromise(port);
+            const address = server.address();
+            if (address === null || typeof address === 'string') {
+                rejectPromise(new Error('HTTP server did not report a TCP address after listen'));
+                return;
+            }
+            resolvePromise(address.port);
         };
         server.once('error', onError);
         server.once('listening', onListening);

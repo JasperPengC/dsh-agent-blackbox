@@ -51,7 +51,9 @@ export function loadPricing() {
         models[normalizeModel(name)] = { ...price, currency: price.currency ?? 'USD' };
     }
     let displayCurrency = 'USD';
-    let note = '内置表仅含可追溯来源的条目；其余模型请在 ~/.dsh/blackbox/pricing.json 补充';
+    let note = process.env['BLACKBOX_DESKTOP_APP'] === '1'
+        ? '本机应用仅使用内置价格；未知模型不会计入成本'
+        : '内置表仅含可追溯来源的条目；其余模型请在 ~/.dsh/blackbox/pricing.json 补充';
     let usdRates = { CNY: 7.2, USD: 1 };
     const file = userPricingFile();
     if (existsSync(file)) {
