@@ -30,6 +30,7 @@ test('declares an open DSH compatibility floor and wildcard peer', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   assert.equal(pkg.engines?.dsh, '>=0.2.0-rc.2')
   assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh'], '*')
+  assert.equal(pkg.peerDependenciesMeta?.['@deepseek-ai/dsh']?.optional, true)
 })
 
 test('serves the panel and API through a host web server', async () => {

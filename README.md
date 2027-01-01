@@ -79,7 +79,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 ## 要求与限制
 
 - Node.js `>=22.19`
-- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和 `peerDependencies: *`，减少 DSH 高频发版时的清单更新。该声明不代表所有未来 runtime 都已通过验收。已测版本分别是：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；`0.4.1-alpha.1` 隔离 Web profile。alpha 桌面宿主未单独验收。
+- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和可选 `peerDependencies: *`：DSH runtime 由宿主提供，npm 安装时不应再从 registry 拉取。该声明不代表所有未来 runtime 都已通过验收。已测版本分别是：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；`0.4.1-alpha.1` 隔离 Web profile。alpha 桌面宿主未单独验收。
 - 普通会话浏览超过 24 MB 时只加载尾部 8 MB；DSH 专项可靠性扫描在 worker 中全量读取，并以稳定 EOF 校验完整覆盖
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH

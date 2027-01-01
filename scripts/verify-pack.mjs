@@ -112,6 +112,7 @@ try {
   assert.equal(manifest.version, '0.3.0')
   assert.equal(manifest.engines?.dsh, '>=0.2.0-rc.2')
   assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], '*')
+  assert.equal(manifest.peerDependenciesMeta?.['@deepseek-ai/dsh']?.optional, true)
   assert.ok(packed.integrity, 'npm pack should report an SRI integrity value')
   process.stdout.write(`verified ${packed.filename}: ${files.size} files, version ${manifest.version}, integrity ${packed.integrity}, reliability route and retry assets available\n`)
 } finally {

@@ -89,7 +89,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 
 ## Requirements and limitations
 
-- The install declaration uses the open floor `engines.dsh: >=0.2.0-rc.2` and `peerDependencies: *` to reduce manifest churn as DSH releases frequently. This does not mean every future runtime has passed acceptance. Tested versions are DSH NEXT `0.3.0-rc.3` desktop; official `0.4.0-rc.2` CLI/Web and isolated desktop; and `0.4.1-alpha.1` isolated Web profile. The alpha desktop host was not tested separately.
+- The install declaration uses the open floor `engines.dsh: >=0.2.0-rc.2` and an optional `peerDependencies: *`: the DSH runtime is host-provided and should not be fetched from npm during installation. This does not mean every future runtime has passed acceptance. Tested versions are DSH NEXT `0.3.0-rc.3` desktop; official `0.4.0-rc.2` CLI/Web and isolated desktop; and `0.4.1-alpha.1` isolated Web profile. The alpha desktop host was not tested separately.
 - Ordinary browsing reads only the final 8 MB of sessions larger than 24 MB; the DSH reliability scan runs in a worker, reads the full session and requires a stable EOF for complete coverage
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin

@@ -22,6 +22,8 @@
   complete coverage only after a stable EOF check; source changes, truncation or
   unread leading data remain visible as incomplete evidence.
 - Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
+- Marked the host-provided DSH peer as optional so npm does not try to resolve a stable
+  `@deepseek-ai/dsh` release when the registry only publishes prerelease builds.
 
 ### Verification boundary
 
