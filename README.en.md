@@ -18,10 +18,9 @@ extra process, no extra port.
 
 ## Install
 
-The published version remains **0.2.0**. The local **0.3.0** candidate bundles
-**agent-blackbox-core@0.3.0-rc.1** and has not been published. The npm command below installs the published
-version. The candidate follows DSH's theme immediately and includes retry evidence,
-reliability scans and snapshot comparison, trustworthy tool results, parse diagnostics and failure navigation.
+Version **0.3.0** bundles **agent-blackbox-core@0.3.0** and includes retry evidence,
+reliability scans and snapshot comparison, trustworthy tool results, parse diagnostics
+and failure navigation. The command below installs the plugin from npm.
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -90,8 +89,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 
 ## Requirements and limitations
 
-- Candidate runtime range verified locally: `>=0.2.0-rc.2 <0.3.0-0`, `0.3.0-rc.3`, and `0.4.0-rc.2`; Node.js `>=22.19`
-- `0.4.1-alpha.1` is on the alpha channel and is not included in the supported range.
+- The install declaration uses the open floor `engines.dsh: >=0.2.0-rc.2` and `peerDependencies: *` to reduce manifest churn as DSH releases frequently. This does not mean every future runtime has passed acceptance. Tested versions are DSH NEXT `0.3.0-rc.3` desktop; official `0.4.0-rc.2` CLI/Web and isolated desktop; and `0.4.1-alpha.1` isolated Web profile. The alpha desktop host was not tested separately.
 - Ordinary browsing reads only the final 8 MB of sessions larger than 24 MB; the DSH reliability scan runs in a worker, reads the full session and requires a stable EOF for complete coverage
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin

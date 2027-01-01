@@ -15,10 +15,8 @@ DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/Ja
 
 ## 安装
 
-已发布版本仍为 **0.2.0**；本地 **0.3.0** 候选内置核心
-**agent-blackbox-core@0.3.0-rc.1**，尚未发布。
-下面的 npm 命令安装已发布版本。候选包插件即时跟随 DSH 明暗主题，并包含重试证据、
-可靠性扫描与快照比较、可信工具结果统计、解析诊断和失败导航。
+**0.3.0** 内置核心 **agent-blackbox-core@0.3.0**，并包含重试证据、可靠性扫描与
+快照比较、可信工具结果统计、解析诊断和失败导航。下面的命令从 npm 安装此插件。
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -81,7 +79,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 ## 要求与限制
 
 - Node.js `>=22.19`
-- 本地候选精确验证的 runtime 范围：`>=0.2.0-rc.2 <0.3.0-0`、`0.3.0-rc.3`、`0.4.0-rc.2`。`0.4.1-alpha.1` 属于 alpha 通道，当前未声明支持。
+- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和 `peerDependencies: *`，减少 DSH 高频发版时的清单更新。该声明不代表所有未来 runtime 都已通过验收。已测版本分别是：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；`0.4.1-alpha.1` 隔离 Web profile。alpha 桌面宿主未单独验收。
 - 普通会话浏览超过 24 MB 时只加载尾部 8 MB；DSH 专项可靠性扫描在 worker 中全量读取，并以稳定 EOF 校验完整覆盖
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH

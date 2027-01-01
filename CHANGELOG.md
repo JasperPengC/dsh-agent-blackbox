@@ -1,10 +1,10 @@
 # Changelog
 
-## [0.3.0] - Local candidate (not published)
+## [0.3.0] - 2027-01-01
 
 ### Added
 
-- Bundled `agent-blackbox-core@0.3.0-rc.1` and its renderer, including retry diagnostics,
+- Bundled `agent-blackbox-core@0.3.0` and its renderer, including retry diagnostics,
   the reliability page and local snapshot comparison.
 - Added strict DSH `compaction/summary` model-call and `developer/message` tool-registry
   projections; unsupported raw shapes stay visible as incomplete coverage.
@@ -31,7 +31,6 @@
   page-level horizontal overflow. Desktop-host theme following also passed, and the controlled
   retry-positive session displayed one card out of one in the isolated desktop UI. Production
   logs still have no real retry-positive sample; see the README and repository acceptance record.
-- This is a local candidate only. It has not been published.
 
 ## [0.2.0] - 2026-12-05
 
