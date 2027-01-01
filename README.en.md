@@ -14,7 +14,7 @@ extra process, no extra port.
 
 ![Panel replay](https://raw.githubusercontent.com/JasperPengC/agent-blackbox/main/docs/playback-dark.gif)
 
-<sub>Real panel UI · synthetic session · 4× playback · [light recording](https://raw.githubusercontent.com/JasperPengC/agent-blackbox/main/docs/playback-light.gif) · slow connection? [open the static light screenshot](https://raw.githubusercontent.com/JasperPengC/dsh-agent-blackbox/main/docs/panel-light.png)</sub>
+<sub>Shared dashboard renderer · synthetic multi-agent session · [light recording](https://raw.githubusercontent.com/JasperPengC/agent-blackbox/main/docs/playback-light.gif) · [light retry-evidence screenshot](https://raw.githubusercontent.com/JasperPengC/dsh-agent-blackbox/main/docs/panel-light.png) · [reliability page screenshot](https://raw.githubusercontent.com/JasperPengC/dsh-agent-blackbox/main/docs/reliability-dark.png)</sub>
 
 ## Install
 
