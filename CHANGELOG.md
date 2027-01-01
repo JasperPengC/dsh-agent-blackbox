@@ -17,6 +17,10 @@
   validates its current-surface span, the immediately adjacent replace and source-seq
   citations. Unknown nested shapes, invalid relationships or malformed records keep
   the whole event type opaque; successful markers retain only type and native sequence.
+- DSH reliability scans now run in a worker and read complete sessions, while ordinary
+  browsing keeps the 8 MB tail window for sessions larger than 24 MB. A scan reports
+  complete coverage only after a stable EOF check; source changes, truncation or
+  unread leading data remain visible as incomplete evidence.
 - Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
 
 ### Verification boundary

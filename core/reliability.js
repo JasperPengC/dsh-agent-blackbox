@@ -214,8 +214,9 @@ export function scanReliability(options = {}) {
                 coverage.skipped++;
                 continue;
             }
-            const decoded = decodeSessionWithDiagnostics(session, false, 1);
-            const partial = session.size > FULL_LOAD_LIMIT;
+            const fullRead = session.runtime === 'dsh';
+            const decoded = decodeSessionWithDiagnostics(session, fullRead, 1);
+            const partial = !fullRead && session.size > FULL_LOAD_LIMIT;
             coverage.scanned++;
             if (partial) {
                 coverage.partial++;

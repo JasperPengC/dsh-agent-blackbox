@@ -71,6 +71,14 @@ validated schema remain opaque for the entire event type, so an incomplete scan 
 never presented as “no issues found.” Production logs still have no qualifying
 retry-positive sample; a controlled isolated DSH-runtime sample cannot replace it.
 
+Reliability scans run in a dedicated worker and read DSH sessions in full. A session
+counts as complete only when the file snapshot stays unchanged, the reader reaches
+the EOF captured at scan start, and no truncated or unconsumed leading data remains.
+Files that grow during a scan or do not reach a stable EOF surface as source-integrity
+or decoder issues and block a complete-coverage conclusion. Ordinary session browsing
+keeps its 24 MB threshold and reads only the final 8 MB of larger sessions, so its
+coverage differs from the DSH reliability scan.
+
 ## Development
 
 ```bash
@@ -84,7 +92,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 
 - Candidate runtime range verified locally: `>=0.2.0-rc.2 <0.3.0-0`, `0.3.0-rc.3`, and `0.4.0-rc.2`; Node.js `>=22.19`
 - `0.4.1-alpha.1` is on the alpha channel and is not included in the supported range.
-- Sessions larger than 24 MB load an 8 MB tail window
+- Ordinary browsing reads only the final 8 MB of sessions larger than 24 MB; the DSH reliability scan runs in a worker, reads the full session and requires a stable EOF for complete coverage
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin
 - Embedded pages follow DSH's theme by default, independently of saved standalone preferences
