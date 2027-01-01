@@ -18,7 +18,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '24.x'
-          cache: npm
       - run: npm install --no-audit --no-fund
       - name: quality gate
         run: |
@@ -33,7 +32,7 @@ jobs:
       - name: publish to npm
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          npm publish "dist-pkg/dsh-agent-blackbox-$VERSION.tgz" --access public
+          npm publish "./dist-pkg/dsh-agent-blackbox-$VERSION.tgz" --access public
       - name: create GitHub release
         uses: softprops/action-gh-release@v3
         with:
