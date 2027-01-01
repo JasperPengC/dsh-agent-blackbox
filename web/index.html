@@ -60,6 +60,7 @@
         <button class="icon-btn" id="btnHelp" data-icon="help" data-tip="快捷键与手势（?）" data-tip-pos="right" aria-label="快捷键帮助" aria-haspopup="dialog"></button>
         <a class="icon-btn" id="compareLink" href="compare" data-icon="compare" data-tip="与另一个会话对比" data-tip-pos="right" aria-label="会话对比"></a>
         <a class="icon-btn" href="overview" data-icon="overview" data-tip="多会话总览与成本排行" data-tip-pos="right" aria-label="会话总览"></a>
+        <a class="icon-btn" href="reliability" data-icon="reliability" data-tip="跨会话可靠性模式" data-tip-pos="right" aria-label="可靠性模式"></a>
         <button class="icon-btn panel-toggle" id="btnPanel" data-icon="panel" data-tip="事件面板（窄屏下切换）" data-tip-pos="right" aria-label="事件面板" aria-expanded="false"></button>
         <button class="icon-btn" id="btnRefresh" data-icon="refresh" data-tip="刷新数据" data-tip-pos="right" aria-label="刷新"></button>
       </div>
@@ -245,7 +246,7 @@
     <template id="tplRail">
             <aside class="rail" aria-label="指标与归因">
               <section class="block">
-                <div class="block-head">指标</div>
+                <div class="block-head">指标<button class="pill-btn analysis-toggle" id="btnAnalysis" aria-expanded="false" aria-controls="railSpark railAttribution railSession">展开分析</button></div>
                 <div class="kpis" id="kpis">
                   <div class="kpi skeleton"></div><div class="kpi skeleton"></div>
                   <div class="kpi skeleton"></div><div class="kpi skeleton"></div>
@@ -253,17 +254,17 @@
                 </div>
               </section>
 
-              <section class="block">
+              <section class="block" id="railSpark">
                 <div class="block-head">Token 用量 <em id="sparkMeta"></em></div>
                 <div class="spark-wrap"><canvas id="spark" height="56"></canvas></div>
               </section>
 
-              <section class="block">
+              <section class="block" id="railAttribution">
                 <div class="block-head">阻塞归因 <em id="attSum"></em></div>
                 <div class="att" id="attribution"><div class="empty-slot">—</div></div>
               </section>
 
-              <section class="block">
+              <section class="block" id="railSession">
                 <div class="block-head">会话 <em id="railMetaNote"></em></div>
                 <div class="rail-kv" id="railKv"></div>
                 <div class="kinds" id="kindsDist"></div>
@@ -278,20 +279,25 @@
                 <button data-tab="events" class="on" role="tab" aria-selected="true" aria-controls="rlist" data-icon="list" data-tip="事件列表（/ 搜索，↑↓ 选择）">事件</button>
                 <button data-tab="tools" role="tab" aria-selected="false" aria-controls="rlist" data-icon="wrench" data-tip="工具调用列表（按时间倒序）">工具</button>
                 <button data-tab="files" role="tab" aria-selected="false" aria-controls="rlist" data-icon="file" data-tip="本次改动过的文件">文件</button>
+                <button data-tab="retries" role="tab" aria-selected="false" aria-controls="retryView" data-icon="refresh" data-tip="DSH 重试与后续证据">重试</button>
               </div>
               <div class="filters">
                 <div class="search-wrap">
                   <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="4.6" stroke="currentColor" stroke-width="1.5"/><path d="M10.5 10.5 14 14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                  <input id="search" aria-label="搜索事件、工具、输出（按 / 聚焦）" placeholder="搜索事件、工具、输出…（/）" autocomplete="off" />
+                  <input id="search" aria-label="搜索事件、工具、输出或重试（按 / 聚焦）" placeholder="搜索事件、工具、输出或重试…（/）" autocomplete="off" />
                 <button class="search-clear" id="searchClear" data-icon="clear" data-tip="清除搜索（Esc）" aria-label="清除搜索" hidden></button>
                 </div>
                 <div class="chips" id="kindChips"></div>
               </div>
-              <div class="rlist" id="rlist" role="listbox" aria-label="事件列表" tabindex="0">
-                <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
-                <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
-                <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
-                <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
+              <div class="inspector-list">
+                <div class="rlist" id="rlist" role="listbox" aria-label="事件列表" tabindex="0">
+                  <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
+                  <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
+                  <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
+                  <div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div><div class="rrow skeleton-row"></div>
+                </div>
+                <div class="retry-range" id="retryRange" hidden></div>
+                <div class="retry-view" id="retryView" role="list" aria-label="DSH 重试证据" tabindex="0" hidden></div>
               </div>
               <div class="rfoot" id="rInfo"></div>
             </aside>

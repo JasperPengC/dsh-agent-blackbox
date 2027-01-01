@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.3.0] - 2027-01-01
+
+### Added
+
+- Bundled `agent-blackbox-core@0.3.0` and its renderer, including retry diagnostics,
+  the reliability page and local snapshot comparison.
+- Added strict DSH `compaction/summary` model-call and `developer/message` tool-registry
+  projections; unsupported raw shapes stay visible as incomplete coverage.
+- Added schema- and context-checked approval/image-offload projections, plus redacted
+  native-seq markers for deprecated DSH team roster/mailbox records. Opaque raw and
+  source-integrity issues continue to block incomplete comparisons.
+- Added strict, payload-free markers for catalogued DSH compaction start/end,
+  session end-seed and delivery-accepted events. Added closed-schema projections for
+  compaction-prune, goal-change, subagent-descriptor and team-task records. Prune also
+  validates its current-surface span, the immediately adjacent replace and source-seq
+  citations. Unknown nested shapes, invalid relationships or malformed records keep
+  the whole event type opaque; successful markers retain only type and native sequence.
+- DSH reliability scans now run in a worker and read complete sessions, while ordinary
+  browsing keeps the 8 MB tail window for sessions larger than 24 MB. A scan reports
+  complete coverage only after a stable EOF check; source changes, truncation or
+  unread leading data remain visible as incomplete evidence.
+- Kept the package self-contained and added an installed-tarball route/static-asset smoke check.
+- Marked the host-provided DSH peer as optional so npm does not try to resolve a stable
+  `@deepseek-ai/dsh` release when the registry only publishes prerelease builds.
+
+### Verification boundary
+
+- The DSH `0.4.0-rc.2` CLI/Web profile passed route installation and 1280×720 rendering.
+  In isolated Harness Dev `0.4.0-rc.2-29eaced`, a roughly 520 CSS px Blackbox panel displayed
+  a non-empty tool waterfall and timeline from a dynamic local Codex session, with no
+  page-level horizontal overflow. Desktop-host theme following also passed, and the controlled
+  retry-positive session displayed one card out of one in the isolated desktop UI. Production
+  logs still have no real retry-positive sample; see the README and repository acceptance record.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

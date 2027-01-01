@@ -22,6 +22,8 @@ export const KINDS = [
     'status',
     'message.user',
     'message.agent',
+    'llm.retry',
+    'llm.activity',
     'think',
     'tool.call',
     'tool.result',
@@ -43,6 +45,12 @@ export const SESSION_STATES = [
     'done',
     'failed',
 ];
+/** Raw events with a schema-projected DSH marker are known metadata, not opaque payloads. */
+export function isOpaqueRawEvent(event, runtime) {
+    if (event.kind !== 'raw')
+        return false;
+    return !(runtime === 'dsh' && (event.data['stream'] === 'dsh-internal' || event.data['stream'] === 'dsh-schema-projected'));
+}
 /** kind → 展示元数据。UI 与终端共用，避免两处颜色不一致。 */
 export const KIND_META = {
     'run.start': { label: '任务开始', color: '#6ee7b7', glyph: '▶' },
@@ -53,6 +61,8 @@ export const KIND_META = {
     status: { label: '状态', color: '#fbbf24', glyph: '◆' },
     'message.user': { label: '用户消息', color: '#a78bfa', glyph: '👤' },
     'message.agent': { label: 'Agent 发言', color: '#c4b5fd', glyph: '🤖' },
+    'llm.retry': { label: 'LLM 重试', color: '#fb7185', glyph: '↻' },
+    'llm.activity': { label: '模型活动', color: '#38bdf8', glyph: '◌' },
     think: { label: '思考', color: '#94a3b8', glyph: '💭' },
     'tool.call': { label: '工具调用', color: '#38bdf8', glyph: '🔧' },
     'tool.result': { label: '工具返回', color: '#0ea5e9', glyph: '↩' },
@@ -123,6 +133,8 @@ export function validateEvent(x) {
         kind: o.kind,
         data: o.data,
     };
+    if (typeof o.sourceSeq === 'number' && Number.isSafeInteger(o.sourceSeq) && o.sourceSeq >= 0)
+        event.sourceSeq = o.sourceSeq;
     if (typeof o.call === 'string' && o.call.length > 0)
         event.call = o.call;
     return { ok: true, event };

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>agent-blackbox · 可靠性模式</title>
+    <link rel="icon" href="favicon.svg" />
+    <script>
+      try {
+        var embedded = window.self !== window.top
+        var q = new URLSearchParams(location.search).get('theme')
+        var m = /^(auto|light|dark)$/.test(q) ? q : embedded ? 'auto' : localStorage.getItem('bb-theme') || 'auto'
+        var hostTheme
+        if (embedded) { try { hostTheme = getComputedStyle(window.parent.document.documentElement).colorScheme } catch (e) {} }
+        document.documentElement.dataset.theme = m === 'auto'
+          ? /^(light|dark)$/.test(hostTheme) ? hostTheme : matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+          : m
+      } catch (e) {}
+    </script>
+    <link rel="stylesheet" href="style.css" />
+    <style>
+      body { grid-template-rows: 52px minmax(0, 1fr); overflow: hidden; }
+      main.rel-page { grid-row: 2; min-height: 0; overflow: auto; padding: var(--sp-4) var(--sp-5); display: flex; flex-direction: column; gap: var(--sp-3); }
+      .rel-intro { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
+      .rel-intro h1 { margin: 0; font-size: var(--fs-lg); font-weight: 650; }
+      .rel-intro p { margin: 0; color: var(--text-3); font-size: var(--fs-xs); }
+      .rel-intro .grow { flex: 1; }
+      .rel-toolbar { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+      .rel-toolbar label { display: flex; align-items: center; gap: 6px; color: var(--text-3); font-size: var(--fs-xs); }
+      .rel-toolbar select { min-height: 30px; padding: 4px 26px 4px 9px; color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--r-sm); font: inherit; }
+      .rel-toolbar .toggle-lite { margin-left: 6px; }
+      .rel-state { border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 14px 16px; }
+      .rel-state[hidden], .rel-coverage[hidden] { display: none; }
+      .rel-state h2 { margin: 0 0 4px; font-size: var(--fs-md); }
+      .rel-state p { margin: 0; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.65; }
+      .rel-coverage { color: var(--text-3); font-size: var(--fs-xs); line-height: 1.6; }
+      .rel-list { display: grid; gap: var(--sp-2); min-width: 0; }
+      .rel-card { min-width: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 12px 14px; }
+      .rel-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-3); }
+      .rel-card h2 { margin: 0; font-size: var(--fs-md); font-weight: 600; }
+      .rel-dimensions { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; }
+      .rel-dimension { color: var(--text-3); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+      .rel-dimension b { color: var(--text-4); font-weight: 500; }
+      .rel-counts { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; flex: none; color: var(--text-4); font-size: var(--fs-2xs); }
+      .rel-counts b { margin-left: 5px; color: var(--text); font: 650 var(--fs-md) var(--mono); }
+      .rel-counts em { margin-left: 5px; padding: 3px 7px; border-radius: 999px; color: var(--warn); background: var(--accent-dim); font-style: normal; white-space: nowrap; }
+      .rel-card details { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+      .rel-card summary { color: var(--text-3); cursor: pointer; font-size: var(--fs-xs); }
+      .rel-evidence { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+      .rel-evidence li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; color: var(--text-3); font-size: var(--fs-xs); }
+      .rel-evidence li span { min-width: 0; overflow-wrap: anywhere; }
+      .rel-evidence a { flex: none; color: var(--accent); text-decoration: none; }
+      .rel-evidence a:hover { text-decoration: underline; }
+      .rel-evidence-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; flex: none; }
+      .rel-comparison { min-width: 0; border-top: 1px solid var(--line); padding-top: 14px; }
+      .rel-comparison h2 { margin: 0 0 8px; font-size: var(--fs-md); }
+      .rel-files { display: flex; flex-wrap: wrap; gap: 10px 18px; margin: 10px 0; }
+      .rel-files label { display: grid; min-width: 0; max-width: 100%; gap: 6px; font-size: var(--fs-xs); color: var(--text-3); }
+      .rel-files .toggle-lite { display: flex; align-items: center; gap: 8px; align-self: center; }
+      .rel-files input { max-width: 100%; min-width: 0; font: inherit; color: var(--text); }
+      .rel-table-scroll { overflow-x: auto; max-width: 100%; }
+      .rel-table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); }
+      .rel-table th, .rel-table td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); }
+      .rel-table th { color: var(--text-3); font-weight: 500; white-space: nowrap; }
+      .rel-status { margin: 0; min-height: 1.6em; font-size: var(--fs-xs); color: var(--text-3); overflow-wrap: anywhere; }
+      .rel-toolbar select { max-width: 100%; }
+      .rel-caveat { margin: 9px 0 0; color: var(--warn); font-size: var(--fs-xs); line-height: 1.6; }
+      @media (max-width: 680px) {
+        main.rel-page { padding: 12px; }
+        .rel-card-head { display: block; }
+        .rel-counts { justify-content: flex-start; margin-top: 9px; }
+        .rel-toolbar label { min-height: 28px; }
+        .rel-counts { flex-wrap: wrap; }
+        .rel-evidence li { align-items: flex-start; flex-direction: column; gap: 5px; }
+        .rel-evidence-actions { flex-wrap: wrap; }
+        .rel-files { flex-direction: column; }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand"><span class="brand-mark" data-icon="logo"></span>agent<span class="brand-accent">blackbox</span></div>
+      <div class="ident">
+        <h1 class="ident-title">可靠性模式</h1>
+        <div class="ident-meta"><span class="chip">本机证据</span><span class="ident-project">跨会话重复问题发现</span></div>
+      </div>
+      <div class="top-right">
+        <button class="icon-btn" data-theme-toggle title="主题：跟随系统" aria-label="切换主题"></button>
+        <a class="icon-btn" href="overview" data-icon="overview" data-tip="会话总览" aria-label="会话总览"></a>
+        <a class="icon-btn" href="./" data-icon="arrowLeft" data-tip="回到仪表盘" aria-label="回到仪表盘"></a>
+      </div>
+    </header>
+    <main class="rel-page">
+      <div class="rel-intro"><h1>跨会话可靠性证据</h1><p>只呈现结构化记录，不推断根因或修复成功。</p><span class="grow"></span></div>
+      <div class="rel-toolbar">
+        <label>Runtime <select id="runtime"><option value="all">全部</option><option value="dsh">DSH</option><option value="claude-code">Claude Code</option><option value="codex">Codex</option></select></label>
+        <label>模式 <select id="kind"><option value="all">全部模式</option><option value="tool_failure">工具明确失败</option><option value="tool_unknown">工具结果未知</option><option value="retry_incomplete">重试记录不完整</option><option value="retry_started_no_activity">启动后未观察到活动</option></select></label>
+        <label class="toggle-lite"><input type="checkbox" id="repeatedOnly" /><span>只看跨会话重复</span></label>
+        <button class="pill-btn" id="refresh" data-icon="refresh">重新扫描</button>
+        <button class="pill-btn" id="downloadSnapshot" disabled>下载匿名快照</button>
+      </div>
+      <div class="rel-state" id="state" aria-live="polite"><h2 id="stateTitle">正在扫描本机会话</h2><p id="stateDetail">扫描在独立 worker 中运行。</p></div>
+      <div class="warnbar rel-coverage" id="coverage" hidden></div>
+      <p class="rel-status" id="actionStatus" role="status" aria-live="polite"></p>
+      <section class="rel-list" id="patterns" aria-label="可靠性模式"></section>
+      <section class="rel-comparison" aria-label="本地回归比较">
+        <h2>比较前后观察</h2>
+        <p class="rel-coverage">选择两份匿名快照，文件仅在浏览器本地读取。脱敏用例用于复验 Blackbox 分类，不运行 agent 或模型。</p>
+        <div class="rel-files">
+          <label>之前的快照<input type="file" id="beforeSnapshot" accept=".json,application/json" /></label>
+          <label>当前的快照<input type="file" id="afterSnapshot" accept=".json,application/json" /></label>
+          <label class="toggle-lite"><input type="checkbox" id="sameSessionSet" /><span>我确认两份快照来自同一批会话</span></label>
+          <button class="pill-btn" id="clearComparison">清空比较</button>
+        </div>
+        <div id="comparison" aria-live="polite"><p class="rel-coverage">选择之前和当前的快照后显示变化。</p></div>
+      </section>
+    </main>
+    <script type="module" src="reliability.js"></script>
+  </body>
+</html>

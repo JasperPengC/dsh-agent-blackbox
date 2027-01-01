@@ -3,7 +3,7 @@
 [English](README.en.md) · 中文
 
 DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/JasperPengC/agent-blackbox)
-仪表盘，实时监视会话、回放时间轴、查看跨会话成本总览。宿主进程内挂载，不额外起进程或端口。
+仪表盘，检查会话重试与可靠性证据，回放工具耗时和时间轴，并查看跨会话成本总览。宿主进程内挂载，不额外起进程或端口。
 
 [![npm](https://img.shields.io/npm/v/dsh-agent-blackbox?label=npm&color=4f7cff)](https://www.npmjs.com/package/dsh-agent-blackbox)
 [![ci](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml/badge.svg)](https://github.com/JasperPengC/dsh-agent-blackbox/actions/workflows/ci.yml)
@@ -15,8 +15,8 @@ DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/Ja
 
 ## 安装
 
-当前版本 **0.2.0**，内置核心 **0.2.1**。插件会即时跟随 DSH 明暗主题，
-并包含可信工具结果统计、解析诊断和首次 / 前后失败导航。
+**0.3.0** 内置核心 **agent-blackbox-core@0.3.0**，并包含重试证据、可靠性扫描与
+快照比较、可信工具结果统计、解析诊断和失败导航。下面的命令从 npm 安装此插件。
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -42,6 +42,7 @@ npm test
 - **实时**：正在写入的会话自动增量刷新
 - **回放**：时间轴缩放 / 框选、工具瀑布、事件检查器
 - **排障**：成功 / 失败 / 未知 / 等待分别统计，解析问题可追溯，失败事件可逐一定位
+- **重试与可靠性**：查看 DSH 重试阶段和后续活动证据；扫描本机日志中的可靠性模式并导出或比较匿名快照
 - **归因**：每个 agent 的工具、token、成本与阻塞关系
 - **总览**：跨会话成本排行，按 runtime / 项目分组
 
@@ -51,6 +52,20 @@ npm test
 同源，不需要额外端口。宿主半边（`lib/index.js`）在宿主进程内挂载路由，浏览器
 半边（`lib/client.js`）注册侧栏与面板；两侧复用 agent-blackbox 同一份渲染器。
 所有数据都在本机，只读本地会话文件，无网络请求。
+
+可靠性 coverage 会显式计入无法安全解释的 DSH raw。插件只把经过严格 schema 校验的
+事件投影为脱敏 type/seq 标记，不保留 compaction 错误、session ID、团队或消息内容；
+`compaction/prune`、`goal/change`、`subagent/descriptor` 和 `team/task` 现在也有
+闭合 schema 投影：prune 还必须通过当前 surface span、紧邻 replace 和 source seq
+引用校验；嵌套结构、状态枚举或关联不符合已验证形状时，该事件类型仍保留为
+opaque coverage。因此不完整扫描不会显示成“没有问题”。真实生产日志尚无合格的
+retry-positive 正例；隔离 DSH runtime 的受控正例不能代替生产证据。
+
+可靠性扫描在独立 worker 中运行，并会全量读取 DSH 会话；只有文件快照前后一致、
+读取器到达扫描开始时捕获的 EOF，且没有截断或未消费的前导数据时，才把该会话记为
+完整覆盖。扫描期间仍在增长或未稳定读到 EOF 的文件会暴露为源完整性/解码问题，
+并阻止完整性结论。普通会话浏览仍遵守 24 MB 阈值：更大的会话只读取尾部 8 MB；
+因此扫描和浏览的覆盖范围不同。
 
 ## 开发
 
@@ -63,11 +78,14 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 
 ## 要求与限制
 
-- DeepSeek Harness `>=0.2.0-rc.2 <0.3.0`；Node.js `>=22.19`
-- 超过 24 MB 的会话只加载尾部 8 MB
+- Node.js `>=22.19`
+- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和可选 `peerDependencies: *`：DSH runtime 由宿主提供，npm 安装时不应再从 registry 拉取。该声明不代表所有未来 runtime 都已通过验收。已测版本分别是：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；`0.4.1-alpha.1` 隔离 Web profile。alpha 桌面宿主未单独验收。
+- 普通会话浏览超过 24 MB 时只加载尾部 8 MB；DSH 专项可靠性扫描在 worker 中全量读取，并以稳定 EOF 校验完整覆盖
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH
 - 插件默认跟随 DSH 主题，独立页面保存的手动主题不会影响插件
+- `0.4.0-rc.2` 已通过隔离 CLI/Web profile 安装和 1280×720 页面渲染；在隔离 Harness Dev `0.4.0-rc.2-29eaced` 中，本机动态 Codex 会话在约 520 CSS px 宽的 Blackbox 面板内显示了非空工具瀑布和时间线，root/body 没有页面级横向溢出。桌面宿主明暗主题跟随也已验收；隔离桌面中的受控 retry-positive 会话显示了 1/1 条卡片。生产日志目前仍没有真实 retry-positive 样本。当前 DSH NEXT `2.0.29-next` / runtime `0.3.0-rc.3` 有独立桌面实测；每项证据只适用于对应 runtime。
+- 可靠性对比会在 opaque raw、解码问题、源文件完整性问题或未读 tail 仍存在时阻断结论。审批、image offload 和 compaction prune 只在稳定完整源上通过关系校验后投影；其他 DSH marker 也必须通过严格嵌套 schema 校验。已废弃 team roster/mailbox 记录仅保留脱敏 type 与原生 seq，不保留正文，也不推断 queued/delivered 配对。没有生产 retry-positive 记录不代表生产重试已被证明正确。
 
 ## 相关仓库
 

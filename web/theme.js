@@ -8,6 +8,7 @@
  *   · canvas 绘制用色从 CSS 变量读（`--cv-*`），切主题后由页面重绘。
  */
 import { icon } from './icons.js'
+import { refreshTooltip } from './tooltip.js'
 
 const KEY = 'bb-theme'
 const mq = window.matchMedia('(prefers-color-scheme: light)')
@@ -101,6 +102,7 @@ export function applyTheme() {
     const themeText = theme === 'light' ? '浅色' : '深色'
     btn.dataset.tip = `主题：${modeText}（当前${themeText}）`
     btn.setAttribute('aria-label', `主题：${modeText}，点击切换`)
+    refreshTooltip(btn)
   }
   if (changed) document.dispatchEvent(new CustomEvent('themechange', { detail: { theme, mode } }))
 }

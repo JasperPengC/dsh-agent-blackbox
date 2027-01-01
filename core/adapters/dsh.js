@@ -20,6 +20,52 @@
 import { asNum, asStr } from "../schema.js";
 import { emitRaw, parseJsonLine, } from "./types.js";
 const obj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
+const sourceInteger = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined;
+function dshSource(type, seq, data) {
+    const source = { runtime: 'dsh', type };
+    const nativeSeq = sourceInteger(seq);
+    const turn = sourceInteger(data['turn']);
+    const step = sourceInteger(data['step']);
+    if (nativeSeq !== undefined)
+        source['seq'] = nativeSeq;
+    if (turn !== undefined)
+        source['turn'] = turn;
+    if (step !== undefined)
+        source['step'] = step;
+    return source;
+}
+function retryData(type, seq, data) {
+    const result = { phase: type === 'llm/retry' ? 'scheduled' : 'started' };
+    const retryId = data['retryId'];
+    if (typeof retryId === 'string' && retryId.length > 0)
+        result['retryId'] = retryId;
+    for (const field of ['retry', 'maxRetries']) {
+        const value = sourceInteger(data[field]);
+        if (value !== undefined)
+            result[field] = value;
+    }
+    for (const field of ['provider', 'mode', 'policyKey']) {
+        const value = data[field];
+        if (typeof value === 'string' && value.length > 0)
+            result[field] = value;
+    }
+    const delayMs = data['delayMs'];
+    if (typeof delayMs === 'number' && Number.isFinite(delayMs) && delayMs >= 0)
+        result['delayMs'] = delayMs;
+    const failure = obj(data['failure']);
+    const cleanFailure = {};
+    if (typeof failure['message'] === 'string')
+        cleanFailure['message'] = failure['message'];
+    if (typeof failure['code'] === 'string')
+        cleanFailure['code'] = failure['code'];
+    const status = sourceInteger(failure['status']);
+    if (status !== undefined)
+        cleanFailure['status'] = status;
+    if (Object.keys(cleanFailure).length > 0)
+        result['failure'] = cleanFailure;
+    result['source'] = dshSource(type, seq, data);
+    return result;
+}
 /** 只记类型名、不记载荷的内部遥测事件 */
 const INTERNAL = new Set([
     'request/context',
@@ -88,6 +134,171 @@ function parseArgs(raw) {
     catch {
         return raw;
     }
+}
+const COMPACTION_SUMMARY_FIELDS = new Set([
+    'compactionId', 'sourceCommandId', 'summary', 'shadowedRange', 'shadowedSeqs', 'omittedSeqs',
+    'toolResultLimits', 'shadowedTokenCount', 'provider', 'model', 'maxTokens', 'usage', 'rawOutput', 'llmStreamCall',
+]);
+const COMPACTION_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'data', 'ignorable']);
+const COMPACTION_CONTENT_BLOCK_TYPES = new Set([
+    'file', 'image', 'reasoning', 'text', 'tool-addition', 'tool-call', 'tool-removal',
+]);
+const MODEL_SELECTION_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'data', 'ignorable']);
+const MODEL_SELECTION_DATA_FIELDS = new Set(['provider', 'model', 'reasoningEffort']);
+function isCompactionContent(value) {
+    return Array.isArray(value) && value.every((raw) => COMPACTION_CONTENT_BLOCK_TYPES.has(asStr(obj(raw)['type'])));
+}
+function isNonNegativeNumber(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+/**
+ * Reliability-only projection for the catalogued DSH compaction model call.
+ * Summary/rawOutput text is intentionally not copied into an activity marker.
+ * Unknown fields or malformed required fields stay raw so coverage remains blocked.
+ */
+function isCompactionSummaryModelCall(event, data, time) {
+    if (event['type'] !== 'compaction/summary' || sourceInteger(event['seq']) === undefined)
+        return false;
+    if (Object.keys(event).some((key) => !COMPACTION_ENVELOPE_FIELDS.has(key)))
+        return false;
+    if (event['ignorable'] !== undefined && event['ignorable'] !== true)
+        return false;
+    if (typeof event['time'] !== 'number' || !Number.isFinite(time) || time < 0)
+        return false;
+    if (Object.keys(data).some((key) => !COMPACTION_SUMMARY_FIELDS.has(key)))
+        return false;
+    if (typeof data['compactionId'] !== 'string' || data['compactionId'] === '' ||
+        !isCompactionContent(data['summary']) || !isCompactionContent(data['rawOutput']) ||
+        data['llmStreamCall'] !== true || typeof data['provider'] !== 'string' || data['provider'] === '' ||
+        typeof data['model'] !== 'string' || data['model'] === '' ||
+        !isNonNegativeNumber(data['shadowedTokenCount']) || !Array.isArray(data['shadowedSeqs']) ||
+        !data['shadowedSeqs'].every(isNonNegativeNumber))
+        return false;
+    if (data['sourceCommandId'] !== undefined && typeof data['sourceCommandId'] !== 'string')
+        return false;
+    if (data['maxTokens'] !== undefined && !isNonNegativeNumber(data['maxTokens']))
+        return false;
+    if (data['omittedSeqs'] !== undefined && (!Array.isArray(data['omittedSeqs']) || !data['omittedSeqs'].every(isNonNegativeNumber)))
+        return false;
+    const range = obj(data['shadowedRange']);
+    if (Object.keys(range).some((key) => key !== 'start' && key !== 'end'))
+        return false;
+    const start = sourceInteger(range['start']);
+    const end = sourceInteger(range['end']);
+    if (start === undefined || end === undefined || start > end)
+        return false;
+    if (data['toolResultLimits'] !== undefined) {
+        const limits = obj(data['toolResultLimits']);
+        if (!['thresholdChars', 'headChars', 'tailChars'].every((key) => isNonNegativeNumber(limits[key])))
+            return false;
+        if (Object.keys(limits).some((key) => !['thresholdChars', 'headChars', 'tailChars'].includes(key)))
+            return false;
+    }
+    if (data['usage'] !== undefined) {
+        const usage = obj(data['usage']);
+        if (!isNonNegativeNumber(usage['inputTokens']) || !isNonNegativeNumber(usage['outputTokens']))
+            return false;
+        const usageKeys = ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'reasoningTokens', 'totalTokens'];
+        if (Object.keys(usage).some((key) => !usageKeys.includes(key)))
+            return false;
+        if (usageKeys.some((key) => usage[key] !== undefined && !isNonNegativeNumber(usage[key])))
+            return false;
+    }
+    return true;
+}
+/**
+ * Redacted marker for DSH's next-step model route selection.
+ * It is not evidence that a model request happened, so no route values are copied.
+ */
+function isModelSelectionEvent(event, data, time) {
+    if (event['type'] !== 'model/selection' || sourceInteger(event['seq']) === undefined)
+        return false;
+    if (!hasOnlyKeys(event, MODEL_SELECTION_ENVELOPE_FIELDS) || event['data'] !== data)
+        return false;
+    if (event['ignorable'] !== undefined && event['ignorable'] !== true)
+        return false;
+    if (typeof event['time'] !== 'number' || !Number.isFinite(time) || time < 0)
+        return false;
+    if (!hasOnlyKeys(data, MODEL_SELECTION_DATA_FIELDS))
+        return false;
+    if (typeof data['provider'] !== 'string' || data['provider'].length === 0)
+        return false;
+    if (typeof data['model'] !== 'string' || data['model'].length === 0)
+        return false;
+    if (data['reasoningEffort'] !== undefined && (typeof data['reasoningEffort'] !== 'string' || data['reasoningEffort'].length === 0))
+        return false;
+    return true;
+}
+const DEVELOPER_MESSAGE_ENVELOPE_FIELDS = new Set(['type', 'seq', 'time', 'surfaceOp', 'sourceEventSeqs', 'ignorable', 'data']);
+const DEVELOPER_MESSAGE_DATA_FIELDS = new Set(['turn', 'step', 'headerSeq', 'message']);
+const DEVELOPER_MESSAGE_FIELDS = new Set(['id', 'role', 'source', 'content']);
+function hasOnlyKeys(value, allowed) {
+    return Object.keys(value).every((key) => allowed.has(key));
+}
+function isDeveloperMessageSurfaceOp(value) {
+    // replace validity depends on the complete ordered surface, which this
+    // line-oriented adapter does not reconstruct. Keep it opaque instead.
+    return value === 'append';
+}
+/**
+ * Strict projection for the observed developer/message surface schema subset.
+ * Only tool-registry source with tool-addition/removal blocks is supported; body,
+ * message IDs and source payload are discarded. Every other shape stays raw.
+ */
+function isDeveloperMessageSurfaceEvent(event, data, time) {
+    const eventSeq = sourceInteger(event['seq']);
+    if (event['type'] !== 'developer/message' || eventSeq === undefined)
+        return false;
+    if (!hasOnlyKeys(event, DEVELOPER_MESSAGE_ENVELOPE_FIELDS) || event['data'] !== data)
+        return false;
+    if (typeof event['time'] !== 'number' || !Number.isFinite(time) || time < 0)
+        return false;
+    if (event['ignorable'] !== undefined && event['ignorable'] !== true)
+        return false;
+    if (!isDeveloperMessageSurfaceOp(event['surfaceOp']))
+        return false;
+    // The native contract requires a complete set of known earlier source seqs.
+    // We do not have enough context to prove completeness, so keep cited events raw.
+    if (event['sourceEventSeqs'] !== undefined)
+        return false;
+    if (!hasOnlyKeys(data, DEVELOPER_MESSAGE_DATA_FIELDS) ||
+        sourceInteger(data['turn']) === undefined || sourceInteger(data['step']) === undefined || data['message'] === undefined)
+        return false;
+    const headerSeq = data['headerSeq'];
+    if (headerSeq !== undefined && (sourceInteger(headerSeq) === undefined || headerSeq >= eventSeq))
+        return false;
+    const messageValue = data['message'];
+    if (typeof messageValue !== 'object' || messageValue === null || Array.isArray(messageValue))
+        return false;
+    const message = obj(messageValue);
+    if (!hasOnlyKeys(message, DEVELOPER_MESSAGE_FIELDS) ||
+        typeof message['id'] !== 'string' || message['role'] !== 'developer' || !Array.isArray(message['content']))
+        return false;
+    const sourceValue = message['source'];
+    if (typeof sourceValue !== 'object' || sourceValue === null || Array.isArray(sourceValue))
+        return false;
+    const source = obj(sourceValue);
+    if (Object.keys(source).length !== 1 || source['kind'] !== 'tool-registry')
+        return false;
+    let hasToolAddition = false;
+    for (const blockValue of message['content']) {
+        if (typeof blockValue !== 'object' || blockValue === null || Array.isArray(blockValue))
+            return false;
+        const block = obj(blockValue);
+        if (block['type'] === 'tool-addition') {
+            if (Object.keys(block).length !== 2 || !hasOnlyKeys(block, new Set(['type', 'toolName'])) || typeof block['toolName'] !== 'string' || block['toolName'].length === 0)
+                return false;
+            hasToolAddition = true;
+        }
+        else if (block['type'] === 'tool-removal') {
+            if (Object.keys(block).length !== 2 || !hasOnlyKeys(block, new Set(['type', 'toolName'])) || typeof block['toolName'] !== 'string' || block['toolName'].length === 0)
+                return false;
+        }
+        else {
+            return false;
+        }
+    }
+    return hasToolAddition === (headerSeq !== undefined);
 }
 export const dshAdapter = {
     id: 'dsh',
@@ -218,6 +429,12 @@ export const dshAdapter = {
                     break;
                 }
                 case 'assistant/message': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.activity',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: { activity: 'message', source: dshSource(type, o['seq'], data) },
+                    }, time);
                     const message = obj(data['message']);
                     const blocks = Array.isArray(message['content']) ? message['content'] : [];
                     for (const raw of blocks) {
@@ -244,11 +461,32 @@ export const dshAdapter = {
                     }
                     break;
                 }
+                case 'assistant/attempt': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.activity',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: { activity: 'attempt', source: dshSource(type, o['seq'], data) },
+                    }, time);
+                    break;
+                }
+                case 'llm/retry':
+                case 'llm/retry-started': {
+                    const nativeSeq = sourceInteger(o['seq']);
+                    emitAt({
+                        kind: 'llm.retry',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
+                        data: retryData(type, o['seq'], data),
+                    }, time);
+                    break;
+                }
                 case 'tool/call': {
                     const name = asStr(data['name'], 'tool');
                     const args = parseArgs(data['arguments']);
+                    const nativeSeq = sourceInteger(o['seq']);
                     const draft = {
                         kind: 'tool.call',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
                         data: { tool: name, input: args, summary: summarize(name, obj(args)) },
                     };
                     const callId = asStr(data['callId']);
@@ -262,8 +500,10 @@ export const dshAdapter = {
                     const callId = asStr(message['toolCallId'] ?? data['toolCallId']);
                     const ok = message['isError'] !== true;
                     const output = textOf(message['content']);
+                    const nativeSeq = sourceInteger(o['seq']);
                     const draft = {
                         kind: 'tool.result',
+                        ...(nativeSeq === undefined ? {} : { sourceSeq: nativeSeq }),
                         data: { ok, output, ...(ok ? {} : { error: output }) },
                     };
                     if (callId)
@@ -317,6 +557,56 @@ export const dshAdapter = {
                     const todos = Array.isArray(data['todos']) ? data['todos'] : [];
                     const done = todos.filter((t) => obj(t)['status'] === 'completed').length;
                     emitAt({ kind: 'checkpoint', data: { name: 'todo', note: `${done}/${todos.length} 完成` } }, time);
+                    break;
+                }
+                case 'compaction/summary': {
+                    if (!isCompactionSummaryModelCall(o, data, time)) {
+                        emitRaw(emit, JSON.stringify(o));
+                        break;
+                    }
+                    emitAt({
+                        kind: 'llm.activity',
+                        sourceSeq: sourceInteger(o['seq']),
+                        data: { activity: 'message', source: dshSource(type, o['seq'], data) },
+                    }, time);
+                    break;
+                }
+                case 'model/selection': {
+                    if (!isModelSelectionEvent(o, data, time)) {
+                        emitRaw(emit, JSON.stringify(o));
+                        break;
+                    }
+                    emitAt({
+                        kind: 'raw',
+                        sourceSeq: sourceInteger(o['seq']),
+                        data: {
+                            stream: 'dsh-schema-projected',
+                            line: type,
+                            source: dshSource(type, o['seq'], data),
+                        },
+                    }, time);
+                    break;
+                }
+                case 'developer/message': {
+                    if (!isDeveloperMessageSurfaceEvent(o, data, time)) {
+                        emitRaw(emit, JSON.stringify(o));
+                        break;
+                    }
+                    const sourceEventSeqs = o['sourceEventSeqs'];
+                    const surfaceOp = o['surfaceOp'];
+                    const headerSeq = data['headerSeq'];
+                    emitAt({
+                        kind: 'raw',
+                        sourceSeq: sourceInteger(o['seq']),
+                        data: {
+                            stream: 'dsh-schema-projected',
+                            line: type,
+                            source: dshSource(type, o['seq'], data),
+                            surfaceOp,
+                            ...(sourceEventSeqs === undefined ? {} : { sourceEventSeqs }),
+                            ...(headerSeq === undefined ? {} : { headerSeq }),
+                        },
+                    }, time);
                     break;
                 }
                 case 'request/header': {

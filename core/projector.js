@@ -17,6 +17,7 @@
  */
 import { AGENT_PALETTE, asBool, asNum, asStr, clip, } from "./schema.js";
 import { cleanUserText } from "./text.js";
+import { createRetryIndex, feedRetryEvent } from "./retry-diagnostics.js";
 const RECENT_CAP = 120;
 export function initialState(runId = 'run') {
     return {
@@ -375,10 +376,12 @@ export function createAgg() {
         usage: [],
         blocked: [],
         blockedOpen: new Map(),
+        retries: createRetryIndex(),
     };
 }
 export function feedAgg(agg, e) {
     agg.kinds[e.kind] = (agg.kinds[e.kind] ?? 0) + 1;
+    feedRetryEvent(agg.retries, e);
     if (e.kind === 'tool.call') {
         const tool = asStr(e.data['tool'], 'tool');
         const rec = agg.tools[tool] ?? { calls: 0, successes: 0, fails: 0, unknowns: 0, ms: 0 };

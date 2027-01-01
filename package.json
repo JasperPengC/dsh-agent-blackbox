@@ -1,7 +1,7 @@
 {
   "name": "dsh-agent-blackbox",
-  "version": "0.2.0",
-  "description": "DeepSeek Harness plugin: agent-blackbox dashboard in the sidebar and as a full panel — live monitoring, replay and cross-session cost overview.",
+  "version": "0.3.0",
+  "description": "DeepSeek Harness plugin: local session replay, retry diagnostics, reliability analysis and cross-session cost overview.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -47,10 +47,16 @@
     "url": "https://github.com/JasperPengC/dsh-agent-blackbox/issues"
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": ">=0.2.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0"
+    "@deepseek-ai/dsh": "*"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/dsh": {
+      "optional": true
+    }
   },
   "dsh": {
     "bundle": {
@@ -62,6 +68,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "verify:pack": "node scripts/verify-pack.mjs",
     "sync:core": "node scripts/sync-core.mjs"
   }
 }

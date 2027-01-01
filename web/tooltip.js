@@ -64,6 +64,18 @@ export function hideTooltip() {
   if (tipEl) tipEl.hidden = true
 }
 
+/** Keep an already-visible tooltip in sync when its source label changes. */
+export function refreshTooltip(target) {
+  if (target !== active || !tipEl || tipEl.hidden) return
+  const text = target.dataset.tip
+  if (!text) {
+    hideTooltip()
+    return
+  }
+  tipEl.textContent = text
+  place(target)
+}
+
 function schedule(target) {
   if (target === active) return
   hideTooltip()

@@ -21,10 +21,13 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { openSessionSource, TAIL_BYTES } from "./session-source.js";
+import { decodeSessionWithDiagnostics, openSessionSource, TAIL_BYTES } from "./session-source.js";
+import { createCaseBundle } from "./case-bundle.js";
 import { attribution, buildIndex, extendIndex, navigateFailure, seek, slice, } from "./projector.js";
+import { queryRetries } from "./retry-diagnostics.js";
 import { buildStatsReport, fmtDur } from "./report.js";
 import { compareAsync, overviewSnapshot, warmOverview } from "./overview-async.js";
+import { reliabilitySnapshot } from "./reliability-async.js";
 import { DEFAULT_SNAPSHOT_QUERY, readSnapshot, writeSnapshot, } from "./snapshot-cache.js";
 import { displayTitle, sessionIdFromFile } from "./dsh-titles.js";
 import { readSessionHead } from "./session-head.js";
@@ -42,6 +45,9 @@ const STATIC = {
     '/timeline-math.js': { file: 'timeline-math.js', type: 'text/javascript; charset=utf-8' },
     '/compare': { file: 'compare.html', type: 'text/html; charset=utf-8' },
     '/compare.js': { file: 'compare.js', type: 'text/javascript; charset=utf-8' },
+    '/reliability': { file: 'reliability.html', type: 'text/html; charset=utf-8' },
+    '/reliability.js': { file: 'reliability.js', type: 'text/javascript; charset=utf-8' },
+    '/reliability-view.js': { file: 'reliability-view.js', type: 'text/javascript; charset=utf-8' },
 };
 const MIME = {
     '.js': 'text/javascript; charset=utf-8',
@@ -189,8 +195,8 @@ function normalizeBase(base) {
  * 宿主自己的 webServer，`startServer` 则是把这些路由挂在根路径上跑一个本地端口。
  * 两种形态共用同一份实现 —— 不用维护两套 API。
  */
-export function createRouter(opts) {
-    const primary = openSessionSource(opts.file, opts.follow === true);
+export function createRouter(opts, openSource = openSessionSource) {
+    const primary = openSource(opts.file, opts.follow === true);
     const sources = new Map([[opts.file, primary]]);
     // 后台预热默认会话：第一次打开面板时索引已经建好（大会话冷启动要 1s+）
     setTimeout(() => {
@@ -299,7 +305,7 @@ export function createRouter(opts) {
         const hit = sources.get(key);
         if (hit)
             return hit;
-        const made = openSessionSource(file, opts.follow === true, full ? { full: true } : {});
+        const made = openSource(file, opts.follow === true, full ? { full: true } : {});
         sources.set(key, made);
         return made;
     };
@@ -324,16 +330,15 @@ export function createRouter(opts) {
         titleMemo.set(s.file, { mtime: s.mtime, title });
         return title;
     };
-    /** /api/sessions 的短缓存：切换器每次打开都会拉，避免反复扫盘 */
+    /** /api/sessions 的短缓存：切换器分页时共享同一份排序结果，避免反复扫盘 */
     let sessionsCache = null;
     const SESSIONS_TTL = 3000;
-    const sessionsList = () => {
-        if (sessionsCache !== null && Date.now() - sessionsCache.at < SESSIONS_TTL)
-            return sessionsCache.rows;
-        const rows = discoverAll()
-            .sort((a, b) => b.mtime - a.mtime)
-            .slice(0, 300)
-            .map((s) => {
+    const sessionsPage = (offset, limit) => {
+        if (sessionsCache === null || Date.now() - sessionsCache.at >= SESSIONS_TTL) {
+            sessionsCache = { at: Date.now(), sources: discoverAll().sort((a, b) => b.mtime - a.mtime) };
+        }
+        const sources = sessionsCache.sources;
+        const sessions = sources.slice(offset, offset + limit).map((s) => {
             const parts = s.file.split('/');
             const idx = parts.findIndex((p) => p === 'sessions' || p === 'projects');
             const seg = idx >= 0 ? parts[idx + 1] : undefined;
@@ -353,8 +358,7 @@ export function createRouter(opts) {
                 size: s.size,
             };
         });
-        sessionsCache = { at: Date.now(), rows };
-        return rows;
+        return { sessions, total: sources.length };
     };
     const handle = (req, res) => {
         const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -432,7 +436,23 @@ export function createRouter(opts) {
                     return;
                 }
                 case '/api/sessions': {
-                    json(res, { sessions: sessionsList() });
+                    const limitValues = url.searchParams.getAll('limit');
+                    const offsetValues = url.searchParams.getAll('offset');
+                    const rawLimit = limitValues[0];
+                    const rawOffset = offsetValues[0];
+                    const limit = rawLimit === undefined ? 300 : Number(rawLimit);
+                    const offset = rawOffset === undefined ? 0 : Number(rawOffset);
+                    const valid = limitValues.length <= 1 && offsetValues.length <= 1 &&
+                        (rawLimit === undefined || /^\d+$/.test(rawLimit)) &&
+                        (rawOffset === undefined || /^\d+$/.test(rawOffset)) &&
+                        Number.isSafeInteger(limit) && limit >= 1 && limit <= 1000 &&
+                        Number.isSafeInteger(offset) && offset >= 0 && offset <= 1_000_000;
+                    if (!valid) {
+                        json(res, { error: 'invalid limit or offset' }, 400);
+                        return;
+                    }
+                    const page = sessionsPage(offset, limit);
+                    json(res, { ...page, offset, limit, hasMore: offset + page.sessions.length < page.total });
                     return;
                 }
                 case '/api/health': {
@@ -548,6 +568,131 @@ export function createRouter(opts) {
                     });
                     return;
                 }
+                case '/api/retries': {
+                    const rawAt = url.searchParams.get('at');
+                    const rawLimit = url.searchParams.get('limit');
+                    const rawSession = url.searchParams.get('session');
+                    const at = rawAt === null ? undefined : Number(rawAt);
+                    const limit = rawLimit === null ? 100 : Number(rawLimit);
+                    const validAt = rawAt === null || (/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(rawAt) && Number.isFinite(at) && at >= 0);
+                    const validLimit = rawLimit === null || (/^\d+$/.test(rawLimit) && Number.isSafeInteger(limit) && limit >= 1 && limit <= 500);
+                    if (!validAt || !validLimit || (rawSession !== null && rawSession.length === 0)) {
+                        json(res, { error: 'invalid at, limit or session' }, 400);
+                        return;
+                    }
+                    if (source.loading && source.whenReady) {
+                        void source.whenReady()
+                            .then(() => {
+                            if (source.error !== undefined) {
+                                json(res, { error: 'failed to load retries' }, 500);
+                                return;
+                            }
+                            const readyIx = source.reload();
+                            const query = {
+                                at: at ?? readyIx.duration,
+                                limit,
+                                ...(rawSession !== null ? { session: rawSession } : {}),
+                            };
+                            json(res, {
+                                ...queryRetries(readyIx.agg.retries, query),
+                                coverage: source.partial === true ? 'tail' : 'full',
+                                loading: false,
+                                notice: source.partial === true
+                                    ? '仅检查当前读取的会话尾部；更早的重试记录可能未加载。'
+                                    : '只展示当前已捕获记录中的 DSH 重试证据；后续活动不代表任务成功。',
+                            });
+                        })
+                            .catch(() => json(res, { error: 'failed to load retries' }, 500));
+                        return;
+                    }
+                    const query = {
+                        at: at ?? ix.duration,
+                        limit,
+                        ...(rawSession !== null ? { session: rawSession } : {}),
+                    };
+                    json(res, {
+                        ...queryRetries(ix.agg.retries, query),
+                        coverage: source.partial === true ? 'tail' : 'full',
+                        loading: false,
+                        notice: source.partial === true
+                            ? '仅检查当前读取的会话尾部；更早的重试记录可能未加载。'
+                            : '只展示当前已捕获记录中的 DSH 重试证据；后续活动不代表任务成功。',
+                    });
+                    return;
+                }
+                case '/api/reliability': {
+                    const allowed = new Set(['runtime', 'limit', 'refresh']);
+                    if ([...url.searchParams.keys()].some((key) => !allowed.has(key))) {
+                        json(res, { error: 'invalid query' }, 400);
+                        return;
+                    }
+                    const runtimeValues = url.searchParams.getAll('runtime');
+                    const limitValues = url.searchParams.getAll('limit');
+                    const refreshValues = url.searchParams.getAll('refresh');
+                    if (runtimeValues.length > 1 || limitValues.length > 1 || refreshValues.length > 1) {
+                        json(res, { error: 'duplicate query parameter' }, 400);
+                        return;
+                    }
+                    const runtimeValue = runtimeValues[0];
+                    if (runtimeValue !== undefined && runtimeValue !== 'dsh' && runtimeValue !== 'claude-code' && runtimeValue !== 'codex') {
+                        json(res, { error: 'invalid runtime' }, 400);
+                        return;
+                    }
+                    const rawLimit = limitValues[0];
+                    if (rawLimit !== undefined && (!/^(?:[1-9]\d{0,2}|500)$/.test(rawLimit) || Number(rawLimit) > 500)) {
+                        json(res, { error: 'invalid limit' }, 400);
+                        return;
+                    }
+                    const rawRefresh = refreshValues[0];
+                    if (rawRefresh !== undefined && rawRefresh !== '1') {
+                        json(res, { error: 'invalid refresh' }, 400);
+                        return;
+                    }
+                    const snapshot = reliabilitySnapshot({
+                        roots: defaultRoots(),
+                        ...(runtimeValue === undefined ? {} : { runtime: runtimeValue }),
+                        ...(rawLimit === undefined ? {} : { limit: Number(rawLimit) }),
+                    }, rawRefresh === '1');
+                    if (snapshot.error) {
+                        json(res, { loading: false, error: snapshot.error }, 500);
+                        return;
+                    }
+                    json(res, {
+                        loading: snapshot.loading,
+                        ...(snapshot.report === undefined ? {} : { report: snapshot.report }),
+                    });
+                    return;
+                }
+                case '/api/case': {
+                    const parameters = url.searchParams;
+                    if (req.method !== 'GET' || [...parameters.keys()].some((key) => key !== 'file' && key !== 'seq') ||
+                        parameters.getAll('file').length !== 1 || parameters.getAll('seq').length !== 1) {
+                        json(res, { error: '需要唯一的 file 与 seq 参数' }, 400);
+                        return;
+                    }
+                    const selectedFile = parameters.get('file');
+                    const rawSeq = parameters.get('seq');
+                    if (!/^(0|[1-9]\d*)$/.test(rawSeq) || !Number.isSafeInteger(Number(rawSeq))) {
+                        json(res, { error: '无效的事件序号' }, 400);
+                        return;
+                    }
+                    const session = discoverAll(defaultRoots()).find((item) => item.file === selectedFile);
+                    if (!session) {
+                        json(res, { error: '只能导出已发现会话中的证据' }, 403);
+                        return;
+                    }
+                    try {
+                        const decoded = decodeSessionWithDiagnostics(session, false, 1);
+                        const bundle = createCaseBundle(decoded.events, Number(rawSeq), session.runtime);
+                        res.setHeader('content-disposition', `attachment; filename="${bundle.caseId}.blackbox-case.json"`);
+                        res.setHeader('cache-control', 'no-store');
+                        json(res, bundle);
+                    }
+                    catch {
+                        json(res, { error: '无法从该事件生成脱敏用例，请重新扫描并选择支持的证据' }, 422);
+                    }
+                    return;
+                }
                 case '/api/state': {
                     const raw = url.searchParams.get('t');
                     const t = raw === null || raw === '' ? ix.duration : Number(raw);
@@ -622,6 +767,42 @@ export function createRouter(opts) {
                     return;
                 }
                 case '/api/events': {
+                    const seqValues = url.searchParams.getAll('seq');
+                    if (seqValues.length > 0) {
+                        const rawSeq = seqValues[0];
+                        if (seqValues.length !== 1 ||
+                            !/^(?:0|[1-9]\d*)$/.test(rawSeq) ||
+                            !Number.isSafeInteger(Number(rawSeq)) ||
+                            url.searchParams.has('from') ||
+                            url.searchParams.has('to') ||
+                            url.searchParams.has('limit')) {
+                            json(res, { error: 'invalid seq' }, 400);
+                            return;
+                        }
+                        const seq = Number(rawSeq);
+                        const sendEvent = (readyIndex) => {
+                            const event = readyIndex.events.find((item) => item.seq === seq);
+                            if (!event) {
+                                json(res, { error: 'event not found' }, 404);
+                                return;
+                            }
+                            json(res, { event });
+                        };
+                        if (source.loading && source.whenReady) {
+                            void source.whenReady()
+                                .then(() => {
+                                if (source.error !== undefined) {
+                                    json(res, { error: 'failed to load events' }, 500);
+                                    return;
+                                }
+                                sendEvent(source.reload());
+                            })
+                                .catch(() => json(res, { error: 'failed to load events' }, 500));
+                            return;
+                        }
+                        sendEvent(ix);
+                        return;
+                    }
                     const from = Number(url.searchParams.get('from') ?? '0');
                     const to = Number(url.searchParams.get('to') ?? String(ix.duration));
                     const limit = Math.max(1, Math.min(2000, Number(url.searchParams.get('limit') ?? '200')));
@@ -683,7 +864,12 @@ export async function startServer(opts) {
         };
         const onListening = () => {
             server.removeListener('error', onError);
-            resolvePromise(port);
+            const address = server.address();
+            if (address === null || typeof address === 'string') {
+                rejectPromise(new Error('HTTP server did not report a TCP address after listen'));
+                return;
+            }
+            resolvePromise(address.port);
         };
         server.once('error', onError);
         server.once('listening', onListening);
