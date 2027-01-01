@@ -110,7 +110,7 @@ try {
 
   const manifest = JSON.parse(await readFile(join(installRoot, 'node_modules/dsh-agent-blackbox/package.json'), 'utf8'))
   assert.equal(manifest.version, '0.3.0')
-  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], '>=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3 || 0.4.0-rc.2')
+  assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], '>=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3 || 0.4.0-rc.2 || 0.4.1-alpha.1')
   assert.ok(packed.integrity, 'npm pack should report an SRI integrity value')
   process.stdout.write(`verified ${packed.filename}: ${files.size} files, version ${manifest.version}, integrity ${packed.integrity}, reliability route and retry assets available\n`)
 } finally {

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import http from 'node:http'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -24,6 +24,14 @@ async function readFinalReliability(base) {
 test('exports the cordis plugin name and apply()', () => {
   assert.equal(plugin.name, 'agent-blackbox')
   assert.equal(typeof plugin.apply, 'function')
+})
+
+test('declares only the specifically audited DSH runtime lines', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(
+    pkg.peerDependencies?.['@deepseek-ai/dsh'],
+    '>=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3 || 0.4.0-rc.2 || 0.4.1-alpha.1',
+  )
 })
 
 test('serves the panel and API through a host web server', async () => {
