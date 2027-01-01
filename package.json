@@ -47,10 +47,11 @@
     "url": "https://github.com/JasperPengC/dsh-agent-blackbox/issues"
   },
   "engines": {
-    "node": ">=22.19"
+    "node": ">=22.19",
+    "dsh": ">=0.2.0-rc.2"
   },
   "peerDependencies": {
-    "@deepseek-ai/dsh": ">=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3 || 0.4.0-rc.2 || 0.4.1-alpha.1"
+    "@deepseek-ai/dsh": "*"
   },
   "dsh": {
     "bundle": {

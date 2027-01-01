@@ -26,12 +26,10 @@ test('exports the cordis plugin name and apply()', () => {
   assert.equal(typeof plugin.apply, 'function')
 })
 
-test('declares only the specifically audited DSH runtime lines', () => {
+test('declares an open DSH compatibility floor and wildcard peer', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  assert.equal(
-    pkg.peerDependencies?.['@deepseek-ai/dsh'],
-    '>=0.2.0-rc.2 <0.3.0-0 || 0.3.0-rc.3 || 0.4.0-rc.2 || 0.4.1-alpha.1',
-  )
+  assert.equal(pkg.engines?.dsh, '>=0.2.0-rc.2')
+  assert.equal(pkg.peerDependencies?.['@deepseek-ai/dsh'], '*')
 })
 
 test('serves the panel and API through a host web server', async () => {
