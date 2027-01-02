@@ -37,7 +37,7 @@ const METRICS = [
   { key: 'toolCalls', label: '工具调用', fmt: fmtNum },
   { key: 'toolSuccesses', label: '工具成功', fmt: fmtNum },
   { key: 'toolFails', label: '工具失败', fmt: fmtNum, worse: 'up' },
-  { key: 'toolUnknowns', label: '结果未知', fmt: fmtNum },
+  { key: 'toolUnknowns', label: '返回但成败未记录', fmt: fmtNum },
   { key: 'toolPending', label: '等待结果', fmt: fmtNum },
   { key: 'tokensIn', label: '输入 token', fmt: fmtTok, worse: 'up' },
   { key: 'tokensOut', label: '输出 token', fmt: fmtTok, worse: 'up' },

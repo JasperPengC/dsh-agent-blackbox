@@ -109,7 +109,8 @@ try {
   }
 
   const manifest = JSON.parse(await readFile(join(installRoot, 'node_modules/dsh-agent-blackbox/package.json'), 'utf8'))
-  assert.equal(manifest.version, '0.3.0')
+  const sourceManifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
+  assert.equal(manifest.version, sourceManifest.version)
   assert.equal(manifest.engines?.dsh, '>=0.2.0-rc.2')
   assert.equal(manifest.peerDependencies?.['@deepseek-ai/dsh'], '*')
   assert.equal(manifest.peerDependenciesMeta?.['@deepseek-ai/dsh']?.optional, true)

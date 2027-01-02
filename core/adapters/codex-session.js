@@ -45,7 +45,7 @@ function summarize(name, rawArgs) {
     else if (typeof rawArgs === 'object' && rawArgs !== null) {
         args = rawArgs;
     }
-    const pick = ['command', 'path', 'file_path', 'query', 'code', 'title', 'description'];
+    const pick = ['command', 'cmd', 'path', 'file_path', 'query', 'code', 'title', 'description'];
     for (const k of pick) {
         const v = args[k];
         if (typeof v === 'string' && v.trim() !== '')

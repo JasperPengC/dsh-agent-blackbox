@@ -15,8 +15,8 @@ DeepSeek Harness 插件：在侧栏打开 [agent-blackbox](https://github.com/Ja
 
 ## 安装
 
-**0.3.0** 内置核心 **agent-blackbox-core@0.3.0**，并包含重试证据、可靠性扫描与
-快照比较、可信工具结果统计、解析诊断和失败导航。下面的命令从 npm 安装此插件。
+**0.4.0** 内置核心 **agent-blackbox-core@0.4.0**，并包含重试证据、可靠性扫描与
+快照比较、可信工具结果统计、解析诊断、失败导航和可调整面板。下面的命令从 npm 安装此插件。
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -41,7 +41,8 @@ npm test
 
 - **实时**：正在写入的会话自动增量刷新
 - **回放**：时间轴缩放 / 框选、工具瀑布、事件检查器
-- **排障**：成功 / 失败 / 未知 / 等待分别统计，解析问题可追溯，失败事件可逐一定位
+- **布局**：拖动可见把手调整左右栏与底部时间线；窄屏抽屉可拖左边缘调宽，手机宽度下顶部指标栏可拖底边调高；支持键盘微调，尺寸保存在本机
+- **排障**：明确成功、明确失败、已返回但成败未记录、等待返回分别统计；解析问题可追溯，失败事件可逐一定位
 - **重试与可靠性**：查看 DSH 重试阶段和后续活动证据；扫描本机日志中的可靠性模式并导出或比较匿名快照
 - **归因**：每个 agent 的工具、token、成本与阻塞关系
 - **总览**：跨会话成本排行，按 runtime / 项目分组
@@ -61,6 +62,8 @@ npm test
 opaque coverage。因此不完整扫描不会显示成“没有问题”。真实生产日志尚无合格的
 retry-positive 正例；隔离 DSH runtime 的受控正例不能代替生产证据。
 
+工具结果没有明确的成功/失败标记时，界面会显示“已返回（成败未记录）”，不会把它当成解析错误或推断为成功。工具瀑布和时间轴按工具类别着色；只有明确失败使用红色，等待返回单独显示。
+
 可靠性扫描在独立 worker 中运行，并会全量读取 DSH 会话；只有文件快照前后一致、
 读取器到达扫描开始时捕获的 EOF，且没有截断或未消费的前导数据时，才把该会话记为
 完整覆盖。扫描期间仍在增长或未稳定读到 EOF 的文件会暴露为源完整性/解码问题，
@@ -79,7 +82,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox   # 同步 core/web
 ## 要求与限制
 
 - Node.js `>=22.19`
-- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和可选 `peerDependencies: *`：DSH runtime 由宿主提供，npm 安装时不应再从 registry 拉取。该声明不代表所有未来 runtime 都已通过验收。已测版本分别是：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；`0.4.1-alpha.1` 隔离 Web profile。alpha 桌面宿主未单独验收。
+- 安装兼容声明采用开放下限 `engines.dsh: >=0.2.0-rc.2` 和可选 `peerDependencies: *`：DSH runtime 由宿主提供，npm 安装时不应再从 registry 拉取。该声明不代表所有未来 runtime 都已通过验收。已测版本：DSH NEXT `0.3.0-rc.3` 桌面；官方 `0.4.0-rc.2` CLI/Web 与隔离桌面；最新 `0.4.1-alpha.2` 的隔离 Web profile。alpha.2 使用当前 `dsh-agent-blackbox@0.4.0` tarball 实测，侧栏、iframe、overview/compare/reliability 路由、页面与控制台错误、独立页面分隔条键盘调节均通过；embed 模式按设计隐藏分隔条。主题按钮保持“跟随宿主”，动态宿主切换由既有主题回归覆盖。alpha 桌面实例未单独验收。
 - 普通会话浏览超过 24 MB 时只加载尾部 8 MB；DSH 专项可靠性扫描在 worker 中全量读取，并以稳定 EOF 校验完整覆盖
 - 成本依赖本地价格表；未知模型不计入合计
 - 升级插件后需要重启 DSH

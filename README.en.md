@@ -18,9 +18,8 @@ extra process, no extra port.
 
 ## Install
 
-Version **0.3.0** bundles **agent-blackbox-core@0.3.0** and includes retry evidence,
-reliability scans and snapshot comparison, trustworthy tool results, parse diagnostics
-and failure navigation. The command below installs the plugin from npm.
+Version **0.4.0** bundles **agent-blackbox-core@0.4.0** and includes retry evidence,
+reliability scans and snapshot comparison, trustworthy tool results, parse diagnostics, failure navigation, and resizable panels. The command below installs the plugin from npm.
 
 ```bash
 dsh plugin --profile desktop add dsh-agent-blackbox
@@ -45,7 +44,8 @@ npm test
 
 - **Live**: sessions that are still being written refresh incrementally
 - **Replay**: timeline zoom and brush, tool waterfall, event inspector
-- **Inspection**: separate success / failure / unknown / pending counts, parse diagnostics and failure navigation
+- **Layout**: drag visible grips to resize the side panels and bottom timeline; narrow drawers and the phone-width metrics rail remain adjustable, with keyboard controls and local size preferences
+- **Inspection**: separate confirmed success, confirmed failure, returned-without-recorded-outcome, and pending counts, plus parse diagnostics and failure navigation
 - **Retries and reliability**: inspect DSH retry phases and later activity evidence; scan local logs for reliability patterns and export or compare anonymous snapshots
 - **Attribution**: per-agent tools, tokens, cost and blocking relationships
 - **Overview**: cost ranking across sessions, grouped by runtime and project
@@ -70,6 +70,8 @@ validated schema remain opaque for the entire event type, so an incomplete scan 
 never presented as “no issues found.” Production logs still have no qualifying
 retry-positive sample; a controlled isolated DSH-runtime sample cannot replace it.
 
+When a tool result has no explicit success/failure marker, the UI says “Returned; outcome not recorded.” It is not treated as a parse error or inferred as success. The tool waterfall and timeline use tool-category colors; red is reserved for explicit failures, and pending calls have a separate state.
+
 Reliability scans run in a dedicated worker and read DSH sessions in full. A session
 counts as complete only when the file snapshot stays unchanged, the reader reaches
 the EOF captured at scan start, and no truncated or unconsumed leading data remains.
@@ -89,7 +91,7 @@ node scripts/sync-core.mjs --from /path/to/agent-blackbox    # refresh core/web
 
 ## Requirements and limitations
 
-- The install declaration uses the open floor `engines.dsh: >=0.2.0-rc.2` and an optional `peerDependencies: *`: the DSH runtime is host-provided and should not be fetched from npm during installation. This does not mean every future runtime has passed acceptance. Tested versions are DSH NEXT `0.3.0-rc.3` desktop; official `0.4.0-rc.2` CLI/Web and isolated desktop; and `0.4.1-alpha.1` isolated Web profile. The alpha desktop host was not tested separately.
+- The install declaration uses the open floor `engines.dsh: >=0.2.0-rc.2` and optional `peerDependencies: *`; DSH provides the runtime, so npm should not fetch it during installation. This does not mean every future runtime has passed acceptance. Tested versions: DSH NEXT `0.3.0-rc.3` desktop; official `0.4.0-rc.2` CLI/Web and isolated desktop; and the latest `0.4.1-alpha.2` isolated Web profile. With the current `dsh-agent-blackbox@0.4.0` tarball, alpha.2 passed sidebar, iframe, overview/compare/reliability routes, page and console error checks, and standalone splitter keyboard adjustment; embed mode hides splitters by design. The theme control remains “Follow host”; dynamic host switching is covered by the existing theme regression suite. The alpha desktop instance was not tested separately.
 - Ordinary browsing reads only the final 8 MB of sessions larger than 24 MB; the DSH reliability scan runs in a worker, reads the full session and requires a stable EOF for complete coverage
 - Cost estimates need a local pricing file; unknown models are excluded
 - Restart DSH after upgrading the plugin

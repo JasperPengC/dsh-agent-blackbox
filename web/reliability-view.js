@@ -1,6 +1,6 @@
 export const RELIABILITY_KIND_LABEL = {
   tool_failure: '工具明确失败',
-  tool_unknown: '工具结果未知',
+  tool_unknown: '工具返回但成败未记录',
   retry_incomplete: '重试记录不完整',
   retry_started_no_activity: '重试启动后未观察到活动',
 }
@@ -72,6 +72,9 @@ export function renderPattern(pattern) {
   const provisional = pattern.kind === 'retry_started_no_activity'
     ? '<p class="rel-caveat">暂时观察：截至当前已读记录未观察到后续活动；后续日志可能改变此结果。</p>'
     : ''
+  const outcomeNote = pattern.kind === 'tool_unknown'
+    ? '<p class="rel-caveat">返回事件已读到，但日志没有可识别的成功/失败标记；无法判断执行结果。</p>'
+    : ''
   const evidence = pattern.evidence.map((item) => {
     const href = escapeHtml(evidenceHref(item))
     const label = `${RUNTIME_LABEL[item.runtime] ?? item.runtime} · ${item.sessionId} · seq ${item.seq}`
@@ -81,7 +84,7 @@ export function renderPattern(pattern) {
   return `<article class="rel-card" data-fingerprint="${escapeHtml(pattern.fingerprint)}">
     <div class="rel-card-head"><div><h2>${escapeHtml(title)}</h2><div class="rel-dimensions">${renderDimensions(pattern.dimensions)}</div></div>
     <div class="rel-counts"><b>${pattern.occurrenceCount}</b><span>次出现</span><b>${pattern.sessionCount}</b><span>个会话</span>${pattern.repeated ? '<em>跨会话重复</em>' : ''}</div></div>
-    ${provisional}<details><summary>查看本机证据（最多 12 条）</summary><ul class="rel-evidence">${evidence || '<li>暂无可回链证据</li>'}</ul></details>
+    ${provisional}${outcomeNote}<details><summary>查看本机证据（最多 12 条）</summary><ul class="rel-evidence">${evidence || '<li>暂无可回链证据</li>'}</ul></details>
   </article>`
 }
 

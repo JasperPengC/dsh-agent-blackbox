@@ -94,7 +94,7 @@
       <div class="rel-intro"><h1>跨会话可靠性证据</h1><p>只呈现结构化记录，不推断根因或修复成功。</p><span class="grow"></span></div>
       <div class="rel-toolbar">
         <label>Runtime <select id="runtime"><option value="all">全部</option><option value="dsh">DSH</option><option value="claude-code">Claude Code</option><option value="codex">Codex</option></select></label>
-        <label>模式 <select id="kind"><option value="all">全部模式</option><option value="tool_failure">工具明确失败</option><option value="tool_unknown">工具结果未知</option><option value="retry_incomplete">重试记录不完整</option><option value="retry_started_no_activity">启动后未观察到活动</option></select></label>
+        <label>模式 <select id="kind"><option value="all">全部模式</option><option value="tool_failure">工具明确失败</option><option value="tool_unknown">工具返回但成败未记录</option><option value="retry_incomplete">重试记录不完整</option><option value="retry_started_no_activity">启动后未观察到活动</option></select></label>
         <label class="toggle-lite"><input type="checkbox" id="repeatedOnly" /><span>只看跨会话重复</span></label>
         <button class="pill-btn" id="refresh" data-icon="refresh">重新扫描</button>
         <button class="pill-btn" id="downloadSnapshot" disabled>下载匿名快照</button>
