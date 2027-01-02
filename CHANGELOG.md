@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0] - 2027-01-02
+
+### Added
+
+- Resize the metrics rail, event inspector, and bottom timeline with pointer splitters. The narrow inspector drawer can be resized from its left edge, and the phone-width metrics rail from its bottom edge. Visible grips and wider hit areas make resizing easier to discover; keyboard controls adjust or restore sizes, preferences remain local, and the center stage fills the remaining space.
+
+### Changed
+
+- Bundled `agent-blackbox-core@0.4.0` with the latest tool-outcome, complete-session loading, decoder retry, and resizable-panel updates.
+- Keep the full-session flag on event, tool, retry, and session-list requests after choosing to read the complete session. Native decode errors now show their concrete cause and offer an explicit retry.
+- Tool results without an explicit success/failure marker are labeled as returned with
+  the outcome unrecorded. They are not presented as parse failures or counted as success.
+- Completed tool waterfall and timeline spans use tool-category colors; explicit failures
+  remain red, while pending calls keep a distinct state.
+
 ## [0.3.0] - 2027-01-01
 
 ### Added

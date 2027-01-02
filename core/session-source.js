@@ -389,9 +389,13 @@ function nativeSource(session, follow, full = false) {
     let building = false;
     let failed;
     let resolveReady = null;
-    const readyPromise = new Promise((resolve) => {
-        resolveReady = resolve;
-    });
+    let readyPromise;
+    const resetReadyPromise = () => {
+        readyPromise = new Promise((resolve) => {
+            resolveReady = resolve;
+        });
+    };
+    resetReadyPromise();
     let cachedHit = false;
     let diagnostics = createDiagnostics(false);
     // 跟随模式的"文件是否增长"判断：没变就完全不做解码（live 轮询很频繁）
@@ -415,7 +419,7 @@ function nativeSource(session, follow, full = false) {
         }
     };
     const start = () => {
-        if (building || ready)
+        if (building || ready || failed !== undefined)
             return;
         building = true;
         void (async () => {
@@ -449,7 +453,7 @@ function nativeSource(session, follow, full = false) {
             return diagnostics;
         },
         get loading() {
-            return !ready;
+            return !ready && failed === undefined;
         },
         get cached() {
             return cachedHit;
@@ -496,6 +500,13 @@ function nativeSource(session, follow, full = false) {
         },
         get error() {
             return failed;
+        },
+        retry() {
+            if (ready || building || failed === undefined)
+                return;
+            failed = undefined;
+            resetReadyPromise();
+            start();
         },
     };
 }

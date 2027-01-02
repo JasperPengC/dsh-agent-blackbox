@@ -138,6 +138,7 @@ function metaOf(ix, follow, extra = {}) {
         coverage: extra.partial === true ? 'tail' : 'full',
         diagnostics: extra.diagnostics,
         loading: extra.loading === true,
+        ...(extra.error === undefined ? {} : { error: extra.error }),
         cached: extra.cached === true,
         spanCount: ix.spans.length,
         usageCount: ix.usagePoints.length,
@@ -278,7 +279,7 @@ export function createRouter(opts, openSource = openSessionSource) {
         };
     };
     const maybeWriteSnapshot = (ix, file, full, source) => {
-        if (source.loading || !source.native)
+        if (source.loading || source.error !== undefined || !source.native)
             return;
         const key = snapKey(file, full);
         if (snapshotBuilt.has(key))
@@ -393,6 +394,8 @@ export function createRouter(opts, openSource = openSessionSource) {
             const activeFile = fileParam && allowedFile(fileParam) ? fileParam : opts.file;
             const full = url.searchParams.get('full') === '1';
             const source = sourceFor(activeFile, full);
+            if (path === '/api/meta' && url.searchParams.get('retry') === '1')
+                source.retry?.();
             const ix = source.reload();
             if (!source.loading)
                 maybeWriteSnapshot(ix, activeFile, full, source);
@@ -492,6 +495,7 @@ export function createRouter(opts, openSource = openSessionSource) {
                             loading: source.loading,
                             cached: source.cached === true,
                             diagnostics: source.diagnostics,
+                            ...(source.error === undefined ? {} : { error: source.error }),
                         });
                         const eventTitle = typeof meta['title'] === 'string' ? meta['title'] : null;
                         const eventGoal = typeof meta['goal'] === 'string' ? meta['goal'] : null;
@@ -521,6 +525,7 @@ export function createRouter(opts, openSource = openSessionSource) {
                                     loading: source.loading,
                                     cached: source.cached === true,
                                     diagnostics: source.diagnostics,
+                                    ...(source.error === undefined ? {} : { error: source.error }),
                                 });
                                 const eventTitle = typeof meta['title'] === 'string' ? meta['title'] : null;
                                 const eventGoal = typeof meta['goal'] === 'string' ? meta['goal'] : null;

@@ -2,12 +2,9 @@ const obj = (value) => typeof value === 'object' && value !== null && !Array.isA
 /** Only explicit result metadata and the execution header establish an outcome. */
 export function codexToolResultOk(payload, text) {
     const output = obj(payload['output']);
-    let encoded = {};
-    try {
-        encoded = obj(JSON.parse(text));
-    }
-    catch { /* Plain tool output. */ }
-    const records = [payload, output, encoded];
+    // Tool output text is user/tool content, not a status envelope. Only inspect
+    // structured fields on the response record and structured output object.
+    const records = [payload, output];
     const codes = records.flatMap((record) => [record['exit_code'], obj(record['metadata'])['exit_code']])
         .filter((value) => typeof value === 'number' && Number.isInteger(value));
     const header = /^(?:Chunk ID:[^\r\n]*\r?\n)?(?:Wall time:[^\r\n]*\r?\n)?Process exited with code (-?\d+)\r?\nFinal output:(?:\r?\n|$)/.exec(text);
